@@ -62,6 +62,14 @@
     const r=c.video_rect;
     return {x:((c.unit==='px'?x:x*c.width)-r.x)/r.width,y:((c.unit==='px'?y:y*c.height)-r.y)/r.height};
   }
+  const sampleAvailability = new WeakMap();
+  function hasSamples(data) {
+    if (!data) return false;
+    if (!sampleAvailability.has(data)) {
+      sampleAvailability.set(data, data.time.some((_, i) => point(data, 'fixations', i) || point(data, 'saccades', i)));
+    }
+    return sampleAvailability.get(data);
+  }
   function* windowSamples(et,start,end,filter){
     const offset=et.video_start_s??0,from=start+offset,to=end+offset;
     for(let i=Math.max(0,preceding(et.time,from));i<et.time.length && et.time[i]<to;i++){
@@ -160,6 +168,6 @@
     }
     return runs;
   }
-  const api={validate,same,sampleAt,point,timeline,frameSamples,scanEvents,scanSegments};
+  const api={validate,same,sampleAt,point,hasSamples,timeline,frameSamples,scanEvents,scanSegments};
   if(typeof module!=='undefined' && module.exports)module.exports=api;else root.MetricsEyeTracking=api;
 })(globalThis);

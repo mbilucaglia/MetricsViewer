@@ -107,6 +107,7 @@
     const scroller = $('subjectList'), scrollTop = scroller.scrollTop;
     const sharedGroups=$('groupAverages').checked?window.MetricsGroups?.snapshot():null;
     const groupAssignments=new Map(sharedGroups?.assignments);
+    $('subjectPanel').hidden = !available.length;
     $('subjectListHeading').hidden = !available.length;
     const rows = available.map(({record, epochs}) => {
       const row = node('div', undefined, 'subject-row'), label = node('label');
@@ -344,6 +345,8 @@
     document.dispatchEvent(new CustomEvent('metrics-invalidated', { detail: { mode, dataset, selectedIds: [...selected] } }));
     if(forcedIndividuals)$('individuals').checked=false;
     let analysisInput=null;revealIndividualTraces=null;restoreIndividualTraces=null;forcedIndividuals=false;
+    const notice=$('workspaceNotice');
+    notice.hidden=true;
     setAnalysisError('');$('chart').replaceChildren();$('warnings').replaceChildren();$('tooltip').hidden=true;exportRows=[];$('export').disabled=true;
     $('seriesOptions').hidden=mode!=='series';$('seriesTab').classList.toggle('is-active',mode==='series');$('summaryTab').classList.toggle('is-active',mode==='summary');$('seriesTab').setAttribute('aria-pressed',mode==='series');$('summaryTab').setAttribute('aria-pressed',mode==='summary');
     let records = [];
@@ -352,8 +355,12 @@
     if (!dataset) { $('chart').append(node('p', 'Carica un dataset oppure prova l’esempio.', 'empty-state')); return; }
     if(!$('metric').value){
       const epoch=$('epoch').value;
-      refreshSubjectList(dataset.recordings.filter(r=>r.epochs.some(e=>e.id===epoch && e.eye_tracking)).map(record=>({record,epochs:[epoch]})));
-      $('chart').append(node('p','I dati di eye tracking sono disponibili nello stimolo sincronizzato.','empty-state'));return;
+      refreshSubjectList(dataset.recordings.filter(r=>r.epochs.some(e=>e.id===epoch && MetricsEyeTracking.hasSamples(e.eye_tracking))).map(record=>({record,epochs:[epoch]})));
+      if ($('videoCard').hidden) {
+        notice.textContent='Nessuna metrica disponibile. Puoi associare uno stimolo da File e progetto.';
+        notice.hidden=false;
+      }
+      return;
     }
     const warnings=[];
     try{
@@ -372,13 +379,13 @@
       }
       const available = dataset.recordings.flatMap(record => availableById.has(record.id) ? [availableById.get(record.id)] : []);
       const gazeOnly=mode==='series'?dataset.recordings.filter(r=>!availableById.has(r.id) &&
-        r.epochs.some(e=>e.id===epoch && e.eye_tracking)).map(record=>({record,epochs:[epoch]})):[];
+        r.epochs.some(e=>e.id===epoch && MetricsEyeTracking.hasSamples(e.eye_tracking))).map(record=>({record,epochs:[epoch]})):[];
       refreshSubjectList([...available,...gazeOnly]);
       records = available.map(item => item.record).filter(record => selected.has(record.id));
       $('chartTitle').textContent=metric + unit + ' · ' + (mode === 'series' ? epoch : 'riepilogo temporale');
       if (!records.length) {
         const message = !activeEpochs.length ? 'Seleziona almeno uno stimolo.' : available.length ? 'Seleziona almeno un soggetto.' : 'Nessun soggetto con dati utilizzabili.';
-        $('chart').append(node('p', message, 'empty-state'));
+        notice.textContent=message;notice.hidden=false;
         return;
       }
       const groups=displayGroups(records.filter(record=>availableById.get(record.id).epochs.some(epoch=>!window.MetricsOutlierCells?.isExcluded(record.id,epoch,metric,mode))));
@@ -502,7 +509,13 @@
         });
       };
       $('export').disabled=!exportRows.length;
-      document.dispatchEvent(new CustomEvent('metrics-ready',{detail:{mode,dataset,records,selectedRecords:dataset.recordings.filter(record=>selected.has(record.id)),metric,epoch,o,analysisInput,exportRows,viewSummaries,prepared,plot,render,markMoments,setVisualIsolation}}));
+      const hasMetricData = mode === 'series' ? analysisInput.alignment.summary.some(sample => sample.n > 0)
+        : analysisInput.rows.some(row => C.finite(row.value));
+      if (!hasMetricData) {
+        notice.textContent='Nessun valore incluso. Controlla l’intervallo temporale e le esclusioni dei soggetti.';
+        notice.hidden=false;
+      }
+      document.dispatchEvent(new CustomEvent('metrics-ready',{detail:{hasMetricData,mode,dataset,records,selectedRecords:dataset.recordings.filter(record=>selected.has(record.id)),metric,epoch,o,analysisInput,exportRows,viewSummaries,prepared,plot,render,markMoments,setVisualIsolation}}));
     }catch(e){refreshSubjectList([]);setAnalysisError(e.message);}
     for(const message of [...new Set(warnings)])$('warnings').append(node('p',message));
   }

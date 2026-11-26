@@ -243,7 +243,8 @@
       if(next)video.src=next;else video.removeAttribute('src');
       video.load();
     }
-    video.hidden=!next;$('videoEmpty').hidden=!!next;
+    video.hidden=!next;
+    $('videoCard').hidden=!series || !next;
     editor?.setSource(series && next && video === movie ? item : null, areasFor(item));
     syncEtSubjects();
     $('videoError').textContent='';$('videoEpoch').textContent=epoch||'Nessuna epoca selezionata';paint();
@@ -413,7 +414,7 @@
   function setContext(epochs,current,mode,epochDurations={},tracks=[]){
     gazeTracks=tracks;
     durations=epochDurations;
-    series=mode==='series';$('videoCard').hidden=!series;
+    series=mode==='series';
     if(!series){video.pause();stop();}
     if(epoch!==current || !series)stopChart();
     if(epoch!==current)time=0;

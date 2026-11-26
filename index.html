@@ -116,6 +116,7 @@
               </div>
             </div>
           </section>
+          <p id="workspaceNotice" class="panel-note" role="status" hidden></p>
           <p id="analysisError" class="danger" role="alert"></p>
           <div class="metrics-layout">
             <div class="workspace-stack workspace-primary">
@@ -192,7 +193,7 @@
                 hidden
                 aria-label="Analisi statistiche"
               >
-              <div class="stats-chart-card">
+              <div class="stats-chart-card" id="statsChartCard">
                 <div class="stats-heading">
                   <h2 id="statsTitle">Analisi statistiche · Time series</h2>
                   <span class="panel-note"><span id="statsOptionsSummary"></span><span id="manualExclusionsNote"></span></span>
@@ -303,7 +304,6 @@
                         </div>
                     </div>
                     <div id="staticStimulusControls" class="static-stimulus-controls" hidden><button id="staticStimulusPlay" type="button">▶ Riproduci</button><input id="staticStimulusSeek" type="range" min="0" max="1" step="any" value="0" aria-label="Tempo dello stimolo statico"><output id="staticStimulusDuration"></output></div>
-                    <div id="videoEmpty"><button type="button" data-open-control="openVideoAssignments">Associa stimolo…</button></div>
                     <div class="stimulus-tools compact-bar">
                       <output id="videoTime" aria-label="Tempo sincronizzato">0.00 s</output>
                       <label><input id="etPoints" type="checkbox" checked> Overlay</label>

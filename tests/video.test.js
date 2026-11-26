@@ -35,12 +35,15 @@ function setup(){
   return {api,get,video,assign,choose,open,confirm,cancel,chart,revoked,frames,handlers,window};
 }
 test('per-epoch video switching, replacement, removal and dataset cleanup',()=>{
-  const t=setup();t.api.setContext(['A','B'],'A','series');t.assign(0,'a.mp4');const a=t.video.src;
+  const t=setup();t.api.setContext(['A','B'],'A','series');
+  assert.equal(t.get('videoCard').hidden,true);
+  t.assign(0,'a.mp4');const a=t.video.src;
+  assert.equal(t.get('videoCard').hidden,false);
   t.video.currentTime=8;t.video.handlers.timeupdate();t.api.setContext(['A','B'],'A','series');assert.equal(t.video.currentTime,8);
   t.assign(1,'b.webm');assert.equal(t.video.src,a);
   t.api.setContext(['A','B'],'B','series');assert.notEqual(t.video.src,a);assert.equal(t.video.currentTime,0);
   const b=t.video.src;t.assign(1,'b2.mp4');assert.ok(t.revoked.includes(b));
-  const b2=t.video.src;t.open();const selected=t.get('videoAssignments').children[1].children.at(-1).children[0];selected.checked=true;selected.onchange();t.confirm();assert.ok(t.revoked.includes(b2));assert.equal(t.video.hidden,true);
+  const b2=t.video.src;t.open();const selected=t.get('videoAssignments').children[1].children.at(-1).children[0];selected.checked=true;selected.onchange();t.confirm();assert.ok(t.revoked.includes(b2));assert.equal(t.video.hidden,true);assert.equal(t.get('videoCard').hidden,true);
   t.api.setContext([],'','series');assert.ok(t.revoked.includes(a));assert.equal(t.get('videoAssignments').children.length,0);
 });
 test('playback updates all cursors and only the time axis seeks the video',()=>{

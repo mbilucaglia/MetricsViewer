@@ -128,7 +128,7 @@
   function scheduleHeight(){if(resizeFrame===null)resizeFrame=requestAnimationFrame(automaticHeight);}
   window.addEventListener('resize',scheduleHeight);
   const chromeObserver=new ResizeObserver(scheduleHeight);
-  for(const selector of ['.workspace-content > .settings','#activeWindow','.page-header','#errors'])chromeObserver.observe(document.querySelector(selector));
+  for(const selector of ['.workspace-content > .settings','#activeWindow','#workspaceNotice','#analysisError','.page-header','#errors'])chromeObserver.observe(document.querySelector(selector));
   new MutationObserver(scheduleHeight).observe(document.getElementById('workspace'),{attributes:true,attributeFilter:['hidden']});
   const panelList = document.getElementById('panelList');
   const panelTrigger = document.getElementById('openPanelList');
@@ -178,7 +178,7 @@
   const videoCard = document.getElementById('videoCard');
   const mediaFrame = document.getElementById('stimulusMediaFrame');
   function fitSoloVideo() {
-    if (desktop.matches && document.getElementById('subjectPanel').classList.contains('panel-closed')
+    if (desktop.matches && document.getElementById('subjectPanel').matches('[hidden], .panel-closed')
         && videoCard.clientHeight && mediaFrame.clientHeight) {
       const controls = videoCard.offsetHeight - mediaFrame.offsetHeight;
       const available = Math.max(pixels('--video-min'), sidebar.clientHeight - controls);

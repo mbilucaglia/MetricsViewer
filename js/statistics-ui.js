@@ -126,13 +126,16 @@
     $('modeNavigation').setAttribute('aria-labelledby', currentMode === 'series' ? 'seriesTab' : 'summaryTab');
     $('seriesModeControls').hidden = currentMode !== 'series';
     $('summaryModeControls').hidden = $('aggregationControl').hidden = currentMode !== 'summary';
+    const hasMetricData = Boolean(context && context.hasMetricData !== false);
     for (const [view, [tabId, panelId]] of Object.entries(panels)) {
       const active = subviews[currentMode] === view;
-      $(panelId).hidden = !active;
+      const available = hasMetricData || (view === 'stats' && history.size > 0);
+      $(panelId).hidden = !active || !available;
       $(tabId).classList.toggle('is-active', active);
       $(tabId).setAttribute('aria-pressed', String(active));
     }
-    $('openStatsSettings').hidden = subviews[currentMode] !== 'stats';
+    $('statsChartCard').hidden = !hasMetricData;
+    $('openStatsSettings').hidden = !hasMetricData || subviews[currentMode] !== 'stats';
     $('statsTitle').textContent = `Analisi statistiche · ${currentMode === 'series' ? 'Serie temporali' : 'Riepilogo temporale'}`;
   }
   let activeAnalysis;
@@ -183,6 +186,7 @@
     report = null;
     $('exportStatsInput').disabled = true;
     globalThis.MetricsSignificantMedia?.clear();
+    statsDetails.hidden = true;
     statsDetails.open = false;
     version++;results=[];resultMeta=null;$('statsResults').replaceChildren();$('statsGroupPlot').replaceChildren();$('statsPPlot').replaceChildren();$('exportStats').disabled=true;$('runStats').disabled=!context;$('statsStatus').textContent=message;
     if (recall) recallReport();
@@ -1391,6 +1395,7 @@
     }
   };
   function renderStatPlot() {
+    statsDetails.hidden = false;
     const {times, labels, points, categories, posthoc, summaries, groupNames, groupSizes} = report;
     const {design, null_value:nullValue, grid_step:step} = resultMeta;
     const independent = design === 'between', within = design === 'within';

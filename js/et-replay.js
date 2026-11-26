@@ -126,19 +126,16 @@
         }
       }else{canvas.width=1;overlay.append(canvas);}
     }
-    const hasSamples = new WeakMap();
-    function hasGaze(track) {
-      const data = track.et;
-      if (!hasSamples.has(data)) {
-        hasSamples.set(data, data.time.some((_, i) => et.point(data, 'fixations', i) || et.point(data, 'saccades', i)));
-      }
-      return hasSamples.get(data);
-    }
     function render(){
       rows.replaceChildren();overlay.replaceChildren();legend.replaceChildren();
-      timeline.hidden=panel.hidden=!source || !tracks.some(hasGaze);overlay.hidden=panel.hidden || !$('etPoints').checked;
+      panel.hidden=!source || !tracks.some(track=>et.hasSamples(track.et));
+      timeline.hidden=panel.hidden || !areas.some(area=>area.segments.some(segment=>segment.frames.length));
+      overlay.hidden=panel.hidden || !$('etPoints').checked;
       if(panel.hidden)return;
       duration=Number.isFinite(movie.duration)?movie.duration:fallback;
+      setupLayer();
+      fit();
+      if(timeline.hidden)return;
       const ticks=$('etTicks');
       ticks.replaceChildren();
       for(let i=0;i<=4;i++){
@@ -146,7 +143,6 @@
         tick.textContent=(duration*i/4).toLocaleString('it-IT',{maximumFractionDigits:2});
         tick.style.left=i*25+'%';ticks.append(tick);
       }
-      setupLayer();
       areas.forEach((area,i)=>key(area.name,color(i)));
       key('Fuori AOI',outside);key('Saccade',saccade);key('Dato mancante',missing);
       for(const item of tracks){
@@ -171,7 +167,6 @@
         const strip=document.createElement('div');strip.className='et-strip';strip.append(bar);
         row.append(name,strip);rows.append(row);
       }
-      fit();
     }
     function paint(t){
       time=t;
