@@ -6,7 +6,7 @@
   const style = getComputedStyle(layout);
   const pixels = name => parseFloat(style.getPropertyValue(name));
 
-  function connect({ divider, pane, vertical, property, limits }) {
+  function connect({ divider, pane, vertical, property, limits, owner = layout, direction = vertical ? 1 : -1, beforeResize }) {
     const dimension = vertical ? 'height' : 'width';
     const coordinate = vertical ? 'clientY' : 'clientX';
     const size = () => Math.round(pane.getBoundingClientRect()[dimension]);
@@ -24,7 +24,8 @@
 
     function resize(value) {
       const { min, max } = limits();
-      layout.style.setProperty(property, Math.round(Math.max(min, Math.min(max, value))) + 'px');
+      beforeResize?.(value);
+      owner.style.setProperty(property, Math.round(Math.max(min, Math.min(max, value))) + 'px');
       sync();
     }
 
@@ -40,7 +41,7 @@
     document.addEventListener('pointermove', event => {
       if (drag?.id !== event.pointerId) return;
       const delta = event[coordinate] - drag.position;
-      resize(drag.size + (vertical ? delta : -delta));
+      resize(drag.size + direction * delta);
     });
 
     function stopDragging(event) {
@@ -56,8 +57,8 @@
     divider.addEventListener('keydown', event => {
       let value = size();
       const step = event.shiftKey ? 40 : 10;
-      if (event.key === (vertical ? 'ArrowDown' : 'ArrowLeft')) value += step;
-      else if (event.key === (vertical ? 'ArrowUp' : 'ArrowRight')) value -= step;
+      if (event.key === (vertical ? 'ArrowDown' : 'ArrowRight')) value += direction * step;
+      else if (event.key === (vertical ? 'ArrowUp' : 'ArrowLeft')) value -= direction * step;
       else if (event.key === 'Home') value = limits().min;
       else if (event.key === 'End') value = limits().max;
       else return;
@@ -66,7 +67,8 @@
     });
 
     divider.addEventListener('dblclick', () => {
-      layout.style.removeProperty(property);
+      beforeResize?.(Infinity);
+      owner.style.removeProperty(property);
       sync();
     });
 
@@ -76,6 +78,22 @@
     observer.observe(divider);
   }
 
+  const shell = document.getElementById('drop');
+  const rail = document.getElementById('analysisNavigation');
+  const drawer = window.matchMedia('(max-width: 979px)');
+  connect({
+    divider: document.getElementById('navigationDivider'), pane: rail,
+    vertical: false, direction: 1, owner: shell, property: '--navigation-width',
+    limits: () => {
+      const room = drawer.matches ? 32 : 736;
+      return {min: 150, max: Math.max(150, shell.clientWidth - room)};
+    },
+    beforeResize: () => {
+      if (!drawer.matches && shell.classList.contains('rail-collapsed')) {
+        document.getElementById('collapseRail').click();
+      }
+    }
+  });
   connect({
     divider: document.getElementById('workspaceDivider'), pane: sidebar, vertical: false,
     property: '--sidebar-width',
@@ -90,56 +108,87 @@
     property: '--workspace-video-height',
     limits: () => ({ min: pixels('--video-min'), max: pixels('--video-max') })
   });
-  const heightDivider=document.getElementById('workspaceHeightDivider');
   const desktop=window.matchMedia('(min-width: 781px)');
-  let heightDrag=null,resizeFrame=null;
-  const rowHeight=()=>parseFloat(getComputedStyle(layout).gridTemplateRows)||layout.getBoundingClientRect().height;
+  let resizeFrame=null;
+  connect({
+    divider: document.getElementById('plotDivider'), pane: document.getElementById('workspacePlots'), vertical: true,
+    property: '--workspace-chart-height', limits: () => ({min: 180, max: 2400})
+  });
   function automaticHeight(){
     resizeFrame=null;
     const visible=!document.getElementById('workspace').hidden;
-    heightDivider.hidden=!visible||!desktop.matches;
     if(!visible||!desktop.matches)return;
     // Measure in document coordinates so scrolling cannot change the workspace height.
     const top=layout.getBoundingClientRect().top+window.scrollY;
-    const methods=document.querySelector('.methods');
-    const margins=element=>{const css=getComputedStyle(element);return parseFloat(css.marginTop)+parseFloat(css.marginBottom);};
-    const footerHeight=heightDivider.offsetHeight+margins(heightDivider)+methods.querySelector('summary').getBoundingClientRect().height+2+margins(methods)+document.querySelector('.wrap > footer').getBoundingClientRect().height;
-    const padding=parseFloat(getComputedStyle(document.querySelector('.wrap')).paddingBottom);
-    const available=Math.max(300,Math.floor(window.innerHeight-top-footerHeight-padding-2));
+    const padding=parseFloat(getComputedStyle(document.getElementById('mainContent')).paddingBottom);
+    const available=Math.max(240,Math.floor(window.innerHeight-top-padding));
     layout.style.setProperty('--workspace-auto-height',available+'px');
     layout.style.setProperty('--workspace-auto-video-height',Math.round(Math.max(110,Math.min(200,available*.25)))+'px');
-    const height=Math.round(rowHeight());
-    heightDivider.setAttribute('aria-valuemin','440');
-    heightDivider.setAttribute('aria-valuemax','2400');
-    heightDivider.setAttribute('aria-valuenow',String(height));
-    heightDivider.setAttribute('aria-valuetext',height+' pixel');
   }
   function scheduleHeight(){if(resizeFrame===null)resizeFrame=requestAnimationFrame(automaticHeight);}
-  function setHeight(height){
-    layout.style.setProperty('--workspace-height',Math.round(Math.max(440,Math.min(2400,height)))+'px');
-    automaticHeight();
-  }
-  heightDivider.addEventListener('pointerdown',event=>{
-    if(event.button!==0)return;
-    event.preventDefault();heightDivider.focus({preventScroll:true});
-    heightDrag={id:event.pointerId,y:event.clientY,height:rowHeight()};
-    heightDivider.setPointerCapture(event.pointerId);heightDivider.classList.add('is-dragging');
-  });
-  heightDivider.addEventListener('pointermove',event=>{
-    if(heightDrag?.id===event.pointerId)setHeight(heightDrag.height+event.clientY-heightDrag.y);
-  });
-  function stopHeight(){heightDrag=null;heightDivider.classList.remove('is-dragging');}
-  for(const name of ['pointerup','pointercancel','lostpointercapture'])heightDivider.addEventListener(name,stopHeight);
-  window.addEventListener('blur',stopHeight);
-  heightDivider.addEventListener('keydown',event=>{
-    if(event.key==='Home'){event.preventDefault();setHeight(440);}
-    else if(event.key==='End'){event.preventDefault();setHeight(2400);}
-    else if(event.key==='ArrowUp'||event.key==='ArrowDown'){event.preventDefault();setHeight(rowHeight()+(event.key==='ArrowUp'?-1:1)*(event.shiftKey?50:20));}
-  });
-  heightDivider.addEventListener('dblclick',()=>{layout.style.removeProperty('--workspace-height');automaticHeight();});
   window.addEventListener('resize',scheduleHeight);
   const chromeObserver=new ResizeObserver(scheduleHeight);
-  for(const selector of ['.workspace-nav','.page-header','.import-panel','#errors'])chromeObserver.observe(document.querySelector(selector));
+  for(const selector of ['.workspace-content > .settings','#activeWindow','.page-header','#errors'])chromeObserver.observe(document.querySelector(selector));
   new MutationObserver(scheduleHeight).observe(document.getElementById('workspace'),{attributes:true,attributeFilter:['hidden']});
+  const panelList = document.getElementById('panelList');
+  const panelTrigger = document.getElementById('openPanelList');
+  const choices = Array.from(panelList.querySelectorAll('input'), input => ({
+    input, panel: document.getElementById(input.getAttribute('aria-controls'))
+  }));
+  function refreshPanels() {
+    const visible = new Set();
+    for (const {input, panel} of choices) {
+      input.checked = !panel.classList.contains('panel-closed');
+      input.closest('label').hidden = panel.hidden;
+      if (input.checked && !panel.hidden) visible.add(panel.id);
+    }
+    const main = visible.has('visualPanel') || visible.has('statsPanel');
+    const side = visible.has('videoCard') || visible.has('subjectPanel');
+    layout.dataset.chart = String(main);
+    layout.dataset.left = String(main || visible.has('etTimeline'));
+    layout.dataset.side = String(side);
+    layout.toggleAttribute('data-empty', !main && !side && !visible.has('etTimeline'));
+    scheduleHeight();
+  }
+  const availability = new MutationObserver(refreshPanels);
+  for (const {input, panel} of choices) {
+    availability.observe(panel, {attributes: true, attributeFilter: ['hidden']});
+    input.addEventListener('change', () => {
+      panel.classList.toggle('panel-closed', !input.checked);
+      refreshPanels();
+    });
+  }
+  for (const id of ['viewTab', 'statsTab']) {
+    const tab = document.getElementById(id);
+    tab.addEventListener('click', () => {
+      document.getElementById(tab.getAttribute('aria-controls')).classList.remove('panel-closed');
+      refreshPanels();
+    });
+  }
+  function positionPanelList() {
+    if (!panelList.matches(':popover-open')) return;
+    const rect = panelTrigger.getBoundingClientRect();
+    panelList.style.setProperty('--panel-list-top', Math.max(8, rect.bottom + 4) + 'px');
+    panelList.style.setProperty('--panel-list-right', Math.max(8, Math.min(window.innerWidth - rect.right, window.innerWidth - panelList.offsetWidth - 8)) + 'px');
+  }
+  panelList.addEventListener('toggle', positionPanelList);
+  window.addEventListener('scroll', positionPanelList, true);
+  window.addEventListener('resize', positionPanelList);
+
+  const videoCard = document.getElementById('videoCard');
+  const mediaFrame = document.getElementById('stimulusMediaFrame');
+  function fitSoloVideo() {
+    if (desktop.matches && document.getElementById('subjectPanel').classList.contains('panel-closed')
+        && videoCard.clientHeight && mediaFrame.clientHeight) {
+      const controls = videoCard.offsetHeight - mediaFrame.offsetHeight;
+      const available = Math.max(pixels('--video-min'), sidebar.clientHeight - controls);
+      videoCard.style.setProperty('--solo-video-height', available + 'px');
+    } else {
+      videoCard.style.removeProperty('--solo-video-height');
+    }
+  }
+  const videoSize = new ResizeObserver(() => requestAnimationFrame(fitSoloVideo));
+  for (const panel of [sidebar, videoCard, mediaFrame, document.getElementById('subjectPanel')]) videoSize.observe(panel);
+  refreshPanels();
   automaticHeight();
 })();

@@ -30,6 +30,42 @@ for subject, recording in enumerate(data['recordings']):
                 values.append(round(value, 6))
             epoch['metrics'][name] = {'time': time, 'values': values}
 
+def demo_eye_tracking(subject, duration):
+    et = {'time': [], 'coordinates': {'reference': 'video', 'unit': 'normalized', 'origin': 'top_left'},
+          'fixations': {'x': [], 'y': []}, 'saccades': {'x': [], 'y': []}}
+    for i in range(round(duration * 120)):
+        t = i / 120
+        phase = (t + .14 * subject) % 4
+        if phase < 1.8:
+            x = .27
+        elif phase < 2:
+            x = .27 + .46 * (phase - 1.8) / .2
+        elif phase < 3.8:
+            x = .73
+        else:
+            x = .73 - .46 * (phase - 3.8) / .2
+        kind = 'saccades' if 1.8 <= phase < 2 or phase >= 3.8 else 'fixations'
+        y = .44 + .07 * math.sin(t * .5) + .014 * subject
+        if 12 < t < 13:
+            y = .13
+        valid = not (7 + .1 * subject < t < 7.4 + .1 * subject)
+        et['time'].append(round(t, 6))
+        for channel in ('fixations', 'saccades'):
+            et[channel]['x'].append(round(x + .012 * math.sin(4*t+subject), 4) if valid and kind == channel else None)
+            et[channel]['y'].append(round(y, 4) if valid and kind == channel else None)
+    return et
+
+orange = data['demo_info']['videos']['stim_arancia_']
+duration = orange['duration_s']
+orange['aois'] = []
+for name, x in [('Zona sinistra', .15), ('Zona destra', .61)]:
+    frames = [dict(t=t, x=x, y=y, w=.24, h=.44, key=True)
+              for t, y in [(0, .24), (duration/2, .30), (duration, .24)]]
+    orange['aois'].append({'name': name, 'segments': [{'closed': True, 'frames': frames}]})
+for subject, recording in enumerate(data['recordings'][:6]):
+    epoch = next(e for e in recording['epochs'] if e['id'] == 'stim_arancia_')
+    epoch['eye_tracking'] = demo_eye_tracking(subject, duration)
+
 data['demo_info']['videos']['baseline'] = {'file': 'video_demo_baseline.mp4', 'duration_s': 10, 'offset_s': 0}
 data['demo_info']['description'] = 'Dati sintetici, non EEG reali. Le 8 metriche degli stimoli originali sono preservate dal foglio Excel. Baseline di 10 s e AWI_60Hz/WL_60Hz generate separatamente, non interpolate dai dati originali.'
 data['demo_info']['generated_additions'] = {'script': 'scripts/generate_demo_additions.py', 'seed': 20261116, 'baseline_duration_s': 10, 'high_resolution_metrics': ['AWI_60Hz', 'WL_60Hz'], 'sampling_rate_hz': 60}

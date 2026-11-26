@@ -15,6 +15,8 @@
   let perEpochFlags = new Map();
   let selectedPair = null;
   const manualOutliers = new Map();
+  const cellOutliers=MetricsCellOutliers.create({C,A,manual:manualOutliers});
+  globalThis.MetricsOutlierCells=cellOutliers;
   const outlierMenu = $('pointOutlierMenu');
   let outlierMenuTarget = null;
   let statsExclusions = new Set();
@@ -24,6 +26,47 @@
   let isolatedOutlierIds = null;
   let assignments=new Map(savedGroups?.assignments);
   let mixedEpochSelection = Array.isArray(savedGroups?.mixedEpochs) ? savedGroups.mixedEpochs : null;
+  let factorArchive=savedGroups?.factorArchive??[];
+  let activeFactorId=savedGroups?.activeFactorId??'factor-group';
+  let activeFactorName=savedGroups?.activeFactorName??'Gruppo';
+  let selectedFactorIds=savedGroups?.selectedFactorIds??[activeFactorId];
+  function factorSnapshot(){
+    const current={id:activeFactorId,name:activeFactorName,groups:groups.map(g=>({...g})),assignments:[...assignments],nextGroup};
+    const factors=factorArchive.map(f=>f.id===activeFactorId?current:f);
+    if(!factors.some(f=>f.id===activeFactorId))factors.push(current);
+    return {active:activeFactorId,selected:[...selectedFactorIds],factors};
+  }
+  globalThis.MetricsFactors={
+    snapshot:factorSnapshot,
+    apply(state){
+      MetricsFactorial.validate(state);
+      factorArchive=state.factors.map(f=>({...f,groups:f.groups.map(g=>({...g})),assignments:f.assignments.map(p=>[...p])}));
+      activeFactorId=state.active;selectedFactorIds=[...state.selected];
+      const active=state.factors.find(f=>f.id===state.active);activeFactorName=active.name;
+      MetricsGroups.apply(active);paintBetweenFactors();
+    }
+  };
+  function paintBetweenFactors(){
+    $('betweenFactorsControl').hidden=$('betweenFactor').value!=='assigned';
+    const state=factorSnapshot();
+    $('statsAssignmentFactor').replaceChildren(...state.factors.map(f=>{const option=el('option',f.name);option.value=f.id;return option;}));
+    $('statsAssignmentFactor').value=activeFactorId;
+    const selected=state.factors.filter(f=>selectedFactorIds.includes(f.id));
+    const effect=$('factorEffect'),previous=effect.value;
+    const names=selected.map(f=>f.name),terms=[];
+    function combinations(start,count,list=[]){if(!count){terms.push(list.map(i=>names[i]).join(' × '));return;}for(let i=start;i<=names.length-count;i++)combinations(i+1,count-1,[...list,i]);}
+    for(let count=1;count<=names.length;count++)combinations(0,count);
+    effect.replaceChildren(...terms.map((name,i)=>{const option=el('option',name);option.value=String(i);return option;}));
+    effect.value=terms[Number(previous)]?previous:'0';
+    $('factorEffectControl').hidden=currentMode!=='series'||selected.length<2;
+    $('betweenFactorsChoices').replaceChildren(...factorSnapshot().factors.map(f=>{
+      const label=el('label',undefined,'check-option'),check=el('input');check.type='checkbox';check.checked=selectedFactorIds.includes(f.id);
+      check.onchange=()=>{selectedFactorIds=check.checked?[...new Set([...selectedFactorIds,f.id])]:selectedFactorIds.filter(id=>id!==f.id);deriveModel();};
+      label.append(check,el('span',f.name));return label;
+    }));
+  }
+  $('statsAssignmentFactor').onchange=()=>{const state=factorSnapshot();state.active=$('statsAssignmentFactor').value;MetricsFactors.apply(state);};
+  $('manageBetweenFactors').onclick=()=>$('openViewerGroups').click();
   const colors=['#514691','#248d92','#c17b40','#b55488','#608a4a'];
   const el=(tag,text,cls)=>{const e=document.createElement(tag);if(tag==='button')e.type='button';if(tag==='th')e.setAttribute('scope','col');if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};
   const fmt=x=>C.finite(x)?Number(x.toPrecision(6)).toString():x===Infinity?'∞':x===-Infinity?'−∞':'—';
@@ -31,6 +74,7 @@
   const significantOnlyByMode = { series: true, summary: false };
   function deriveModel(){
     const factor=$('betweenFactor').value||'none';
+    paintBetweenFactors();
     const epochs=currentMode==='summary'?(context?.analysisInput.epochs??[]):[];
     const repeated=currentMode==='summary'&&epochs.length>1;
     $('design').value=factor==='stimulus'&&currentMode==='summary'?(repeated?'between':'one'):
@@ -54,6 +98,11 @@
   function methodDescription(){
     if (previousSettings) return;
     const within=$('design').value==='within',summary=currentMode==='summary';
+    const chosen=factorSnapshot().factors.filter(f=>selectedFactorIds.includes(f.id));
+    if($('betweenFactor').value==='assigned'&&chosen.length>1){
+      $('statsMethod').textContent='Modello fattoriale a permutazioni: '+chosen.map(f=>f.name).join(' × ')+(summary&&context?.analysisInput.epochs.length>1?' × Epoca, con misure ripetute per soggetto. Metodo Rd_kheradPajouh_renaud; correzione Holm sugli effetti omnibus e sugli effetti semplici.':' con Freedman–Lane per controllare gli altri termini del modello. Max-F o cluster nel tempo, con correzione Bonferroni tra effetti; con un solo riepilogo, Holm tra effetti.')+' Si usano i soggetti completi per le misure selezionate. I fattori non selezionati non entrano nel modello.';
+      return;
+    }
     if ($('design').value === 'between') {
       $('statsMethod').textContent = 'Confronto indipendente a permutazioni fra stimoli presentati a soggetti diversi. Ogni soggetto contribuisce con il riepilogo dello stimolo visto. I gruppi sono definiti dallo stimolo. I post-hoc usano tutte le coppie di stimoli e correzione max-|T|. Con due stimoli viene riportato il test t a due code.';
       return;
@@ -94,11 +143,14 @@
     const design = $('design').value;
     const selected = (ctx.selectedRecords ?? ctx.records).map(r => r.id);
     const grouped = design === 'mixed' || design === 'multi';
+    const outlierCells=(series?[ctx.epoch]:ctx.analysisInput.epochs).flatMap(epoch=>selected.filter(id=>cellOutliers.isExcluded(id,epoch,ctx.metric,ctx.mode)).map(id=>[id,epoch]));
     return JSON.stringify({
       revision:sourceRevision, mode:ctx.mode, metric:ctx.metric, epochs:series ? [ctx.epoch] : ctx.analysisInput.epochs,
       options:ctx.o, alignment:series ? [opts?.range,opts?.method] : null,
       aggregation:series ? null : $('aggregation').value, selected,
       exclusions:selected.filter(id => statsExclusions.has(id)),
+      ...(outlierCells.length?{outlierCells}:{}),
+      ...(grouped && factorSnapshot().factors.length>1 ? {betweenFactors:factorSnapshot(),selectedFactors:selectedFactorIds,factorEffect:$('factorEffect').value} : {}),
       groups:grouped ? groups.map(g => [g.id,g.name]) : null,
       assignments:grouped ? selected.map(groupFor) : null, design,
       nullValue:design === 'one' ? Number($('nullValue').value) : null,
@@ -150,9 +202,9 @@
   function saveGroupSettings() {
     if (previousSettings) return;
     try {
-      sessionStorage.setItem(groupSettingsKey, JSON.stringify({groups,nextGroup,assignments:[...assignments],pThresholds,mixedEpochs:mixedEpochSelection}));
+      sessionStorage.setItem(groupSettingsKey, JSON.stringify({groups,nextGroup,assignments:[...assignments],pThresholds,mixedEpochs:mixedEpochSelection,factorArchive,activeFactorId,activeFactorName,selectedFactorIds}));
     } catch { /* Keep the current in-memory assignments. */ }
-    const signature=JSON.stringify([groups,[...assignments]]);
+    const signature=JSON.stringify([groups,[...assignments],factorSnapshot()]);
     if(signature!==lastGroupSignature){lastGroupSignature=signature;if(document.dispatchEvent&&typeof CustomEvent==='function')document.dispatchEvent(new CustomEvent('metrics-groups-changed'));}
   }
 
@@ -175,7 +227,7 @@
     const type = {one:'Un campione',within:'Confronto tra epoche',multi:'Gruppi indipendenti',mixed:'Disegno misto',between:'Stimoli di soggetti diversi'}[design];
     const permutations = Number($('permutations').value).toLocaleString('it-IT');
     const correction = currentMode === 'series' ? ($('temporalCorrection').value === 'cluster' ? 'Massa dei cluster' : 'Max-T') : null;
-    const parts = [type, correction, design === 'one' ? `Valore nullo ${$('nullValue').value}` : null,
+    const parts = [type, $('betweenFactor').value==='assigned'?factorSnapshot().factors.filter(f=>selectedFactorIds.includes(f.id)).map(f=>f.name).join(' × '):null, correction, design === 'one' ? `Valore nullo ${$('nullValue').value}` : null,
       `${permutations} permutazioni`, `Seed ${$('seed').value}`];
     $('statsOptionsSummary').textContent = parts.filter(Boolean).join(' · ');
   }
@@ -270,23 +322,35 @@
     if (rows.length > 1000) $(target).append(el('p', 'Anteprima limitata a 1.000 righe. Il CSV contiene tutti i risultati.', 'panel-note'));
   }
   function flagLabel(flag){return flag?.status==='flagged'?(flag.flaggedEpochs?`Sì (${flag.flaggedEpochs.length})`:'Sì'):flag?.status==='within'?'No':flag?.status==='disabled'?'Off':'N/D';}
+  function annotateOutlierSource(badge, flag) {
+    if (!flag?.manual && flag?.status !== 'flagged') return;
+    const source = flag.manual ? 'M' : 'A';
+    const label = source === 'M' ? 'Identificazione manuale' : 'Identificazione automatica';
+    const mark = el('sup', source, 'outlier-source');
+    mark.title = label;
+    mark.setAttribute('aria-label', label);
+    badge.append(mark);
+    badge.dataset.outlierSource = flag.manual ? 'manual' : 'automatic';
+    badge.title += ' · ' + label;
+  }
   function flagDescription(flag,summary){
     if (flag?.manual) return 'Scelta manuale · ' + (flag.status === 'flagged' ? 'Outlier' : 'Non outlier') + '.';
 
     if(flag?.flaggedEpochs && flag.status!=='disabled'){
       const evaluated=`${flag.evaluatedEpochs.length}/${flag.totalEpochs} epoche valutabili`,missing=flag.unavailableEpochs.length?` Non valutabili: ${flag.unavailableEpochs.join(', ')}.`:'';
-      return (flag.status==='flagged'?`Outlier in: ${flag.flaggedEpochs.join(', ')}. `:flag.status==='within'?'Nessun outlier nelle epoche valutabili. ':'Nessuna epoca valutabile. ')+evaluated+missing+(flag.manualEpochs?.length?' Scelte manuali per '+flag.manualEpochs.join(', ')+'.':'')+' Nessuna esclusione automatica.';
+      return (flag.status==='flagged'?`Outlier in: ${flag.flaggedEpochs.join(', ')}. `:flag.status==='within'?'Nessun outlier nelle epoche valutabili. ':'Nessuna epoca valutabile. ')+evaluated+missing+(flag.manualEpochs?.length?' Scelte manuali per '+flag.manualEpochs.join(', ')+'.':'')+' Le celle outlier sono escluse da grafici, CSV e analisi.';
     }
     if(!flag||flag.status==='insufficient')return summary?'Servono almeno 5 riepiloghi validi per questa metrica ed epoca.':'Servono almeno 5 soggetti confrontabili e almeno 3 istanti valutabili (oppure 5 medie temporali valide).';
     if(flag.status==='disabled')return 'Rilevamento disattivato.';
-    if(flag.tested!==undefined)return `${flag.deviating}/${flag.tested} istanti oltre soglia. Nessuna esclusione automatica.`;
-    return `Valore: ${fmt(flag.value)}; limiti IQR: ${fmt(flag.lowerFence)} / ${fmt(flag.upperFence)}; z robusto: ${fmt(flag.robustZ)}. Nessuna esclusione automatica.`;
+    if(flag.tested!==undefined)return `${flag.deviating}/${flag.tested} istanti oltre soglia. Le celle outlier sono escluse da grafici, CSV e analisi.`;
+    return `Valore: ${fmt(flag.value)}; limiti IQR: ${fmt(flag.lowerFence)} / ${fmt(flag.upperFence)}; z robusto: ${fmt(flag.robustZ)}. Le celle outlier sono escluse da grafici, CSV e analisi.`;
   }
   function updateIsolationControls(ctx, revealSubject = false){
     const drawable=ctx.records.filter(r=>ctx.mode==='series'?ctx.analysisInput.items.some((item,i)=>item.r.id===r.id&&ctx.analysisInput.alignment.values[i].some(C.finite)):ctx.analysisInput.rows.some(row=>row.subject===r.subject&&C.finite(row.value)));
     const scopedFlags = subjectFilterFlags(ctx);
-    const ids=isolation.resolve(drawable,scopedFlags),target=isolation.target;
-    const count=drawable.filter(r=>scopedFlags.get(r.id)?.status==='flagged').length;
+    const pool=isolation.target?.type==='subject'?ctx.dataset.recordings:ctx.records;
+    const ids=isolation.resolve(pool,scopedFlags),target=isolation.target;
+    const count=ctx.records.filter(r=>scopedFlags.get(r.id)?.status==='flagged').length;
     const outliersOnly = target?.type === 'outliers';
     const button = $('isolateOutliers');
     button.disabled = count === 0;
@@ -312,7 +376,13 @@
       }
     }
     if (target?.type !== 'subject' || selectedPair?.id !== target.id) selectedPair = null;
-    ctx.setVisualIsolation(ids, selectedPair);
+    const previewPairs = outliersOnly
+      ? ctx.records.flatMap(record => (ctx.mode === 'summary' ? ctx.analysisInput.epochs : [ctx.epoch])
+        .filter(epoch => (!$('subjectEpochFilter').value || epoch === $('subjectEpochFilter').value) &&
+          (ctx.mode === 'summary' ? perEpochFlags.get(epoch) : latestFlags)?.get(record.id)?.status === 'flagged')
+        .map(epoch => ({id:record.id,epoch})))
+      : selectedPair && cellOutliers.isExcluded(selectedPair.id,selectedPair.epoch,ctx.metric,ctx.mode) ? [selectedPair] : [];
+    ctx.setVisualIsolation(ids, selectedPair, previewPairs);
     paintSelectedPair();
     if (selectedPair) $('isolationStatus').textContent = ctx.dataset.recordings.find(record => record.id === selectedPair.id)?.subject +
       ' · ' + selectedPair.epoch;
@@ -407,9 +477,15 @@
     if (value === null) manualOutliers.delete(key);
     else manualOutliers.set(key, value);
     closeOutlierMenu();
+    const ctx=context;
+    if(ctx.render){
+      Promise.resolve(ctx.render()).then(()=>{
+        const badge=[...$('subjects').querySelectorAll('[data-recording-id]')].find(row=>row.dataset.recordingId===target.id);
+        badge?.querySelector('[data-subject-epoch], .outlier-badge')?.focus({preventScroll:true});
+      });
+      return;
+    }
     updateOutliers(context);
-    if (resultMeta) resultMeta.manual_outlier_flags = JSON.stringify(
-      manualOutlierAnnotations(context, JSON.parse(resultMeta.selected_epochs)));
     outlierMenuTarget = target;
     const anchor = currentOutlierAnchor();
     outlierMenuTarget = null;
@@ -502,7 +578,10 @@
   function filterSubjects() {
     const query = normalizeSubject(subjectSearch.value.trim());
     const epoch = $('subjectEpochFilter').value, group = $('subjectGroupFilter').value;
+    const filterLabel = [epoch, group && $('subjectGroupFilter').selectedOptions[0]?.textContent].filter(Boolean).join(' · ');
+    $('listFilterTitle').textContent = filterLabel ? 'Filtro · ' + filterLabel : '';
     const isolatedSubjectId = context && isolation.target?.type === 'subject' ? isolation.target.id : null;
+    const etSubjects=new Set();
     let found = 0;
     for (const row of $('subjects').children) {
       const { subject, recordingId } = row.dataset;
@@ -514,16 +593,25 @@
         (group && groupFor(recordingId) !== group) ||
         (isolatedOutlierIds !== null && !isolatedOutlierIds.has(recordingId));
       for (const chip of row.querySelectorAll('[data-subject-epoch]')) {
-        chip.hidden = Boolean(epoch && chip.dataset.subjectEpoch !== epoch);
+        const flagged = (context?.mode === 'summary' ? perEpochFlags.get(chip.dataset.subjectEpoch) : latestFlags)?.get(recordingId)?.status === 'flagged';
+        chip.hidden = Boolean(epoch && chip.dataset.subjectEpoch !== epoch ||
+          isolatedOutlierIds !== null && !flagged);
       }
-      if (!row.hidden) found++;
+      if (!row.hidden) {
+        found++;
+        if(row.querySelector('input[type="checkbox"]')?.checked || isolatedSubjectId===recordingId || isolatedOutlierIds?.has(recordingId))
+          etSubjects.add(recordingId);
+      }
     }
+    globalThis.MetricsVideo?.setEtSubjects?.(etSubjects);
     $('subjectFilterCount').textContent = found + (found === 1 ? ' soggetto nella lista' : ' soggetti nella lista');
+    $('subjectFilterCount').hidden = !query && !filterLabel && isolatedSubjectId === null && isolatedOutlierIds === null;
     $('subjectSearchEmpty').hidden = found > 0;
     $('subjectSearchEmpty').textContent = context ? 'Nessun soggetto corrisponde ai filtri.' : 'Seleziona dati utilizzabili.';
     updateVisibleOutlierAction();
   }
 
+  document.addEventListener('metrics-subject-list-rendered',filterSubjects);
   for (const id of ['subjectEpochFilter', 'subjectGroupFilter']) $(id).addEventListener('change', () => {
     if (context) updateIsolationControls(context);
     else filterSubjects();
@@ -566,6 +654,8 @@
     const excludedCount = sampleRecords.filter(record =>
       !selectedIds.has(record.id) || statsExclusions.has(record.id)).length;
     $('statsExcludedCount').textContent = excludedCount ? '· ' + excludedCount + ' esclusi' : '';
+    const manualCount = sampleRecords.filter(record => selectedIds.has(record.id) && statsExclusions.has(record.id)).length;
+    $('manualExclusionsNote').textContent = manualCount ? ' · Esclusi manualmente dai test: ' + manualCount : '';
     $('includeAllStats').disabled = !statsExclusions.size;
 
     const terms = sampleSearch.value.split(',')
@@ -662,7 +752,7 @@
 
   document.addEventListener('metrics-dataset-replaced', () => {
     resetHistory();
-    manualOutliers.clear();
+    manualOutliers.clear();cellOutliers.reset();
     closeOutlierMenu(false, false);
     statsExclusions.clear();
     subjectSearch.value = '';
@@ -674,11 +764,12 @@
     $('outlierContext').textContent = '';
     let flags=new Map();const epochFlags=new Map();
     try{
+      const rawFlags=cellOutliers.evaluate({dataset:ctx.dataset,epochs:summary?ctx.analysisInput.epochs:[ctx.epoch],metric:ctx.metric,mode:ctx.mode,options:ctx.o,aggregation:$('aggregation').value,method,prepared:ctx.prepared});
       if(summary){
         for(const epoch of ctx.analysisInput.epochs){
-          const items=ctx.prepared(ctx.dataset.recordings,epoch,ctx.metric,ctx.o,[]);
+          const items=ctx.prepared(ctx.dataset.recordings,epoch,ctx.metric,ctx.o,[],true);
           const values = items.map(item => ({id: item.r.id, value: C.aggregate(item.series, $('aggregation').value, ctx.o.from, ctx.o.to, C.gapLimit(item.series, ctx.o.maxGap)).value}));
-          epochFlags.set(epoch, applyManualOutliers(ctx, epoch, A.scalarFlags(values, method), new Set(values.filter(item => C.finite(item.value)).map(item => item.id))));
+          epochFlags.set(epoch, applyManualOutliers(ctx, epoch, rawFlags.get(epoch), new Set(values.filter(item => C.finite(item.value)).map(item => item.id))));
         }
         flags=A.summaryFlags(ctx.dataset.recordings,ctx.analysisInput.epochs,epochFlags,method);
         for (const row of ctx.exportRows) {
@@ -690,8 +781,8 @@
           row.outlier_automatic_status = flag?.automaticStatus ?? row.outlier_status;
         }
       }else{
-        const items=ctx.prepared(ctx.dataset.recordings,ctx.epoch,ctx.metric,ctx.o,[]);
-        flags=A.temporalFlags(items,{from:ctx.o.from,to:ctx.o.to,step:ctx.o.step,maxGap:ctx.o.maxGap,method:$('interpolation').value},method);
+        const items=ctx.prepared(ctx.dataset.recordings,ctx.epoch,ctx.metric,ctx.o,[],true);
+        flags=rawFlags.get(ctx.epoch)??new Map();
         const available = new Set(items.filter(item => item.series.values.some((value, i) => C.finite(value) && item.series.time[i] >= ctx.o.from && item.series.time[i] <= ctx.o.to)).map(item => item.r.id));
         flags = applyManualOutliers(ctx, ctx.epoch, flags, available);
         const flagged=ctx.records.filter(r=>flags.get(r.id)?.status==='flagged').map(r=>r.subject).join('; ');
@@ -706,35 +797,28 @@
       row.querySelector('.outlier-badge')?.remove();
       row.querySelector('.subject-epoch-chips')?.remove();
       row.querySelector('.subject-group-label')?.remove();
-      if (summary) {
-        const chips = el('div', undefined, 'subject-epoch-chips');
-        chips.setAttribute('role', 'group');
-        chips.setAttribute('aria-label', 'Stimoli con dati per ' + row.dataset.subject);
-        const epochs = JSON.parse(row.dataset.epochs || '[]');
-        for (const epoch of epochs) {
-          const flagged = epochFlags.get(epoch)?.get(row.dataset.recordingId)?.status === 'flagged';
-          const chip = el('button', stimulusLabel(epoch) + (flagged ? ' · Outlier' : ''), 'subject-epoch-chip' + (flagged ? ' is-outlier' : ''));
-          chip.dataset.subjectEpoch = epoch;
-          const flag = epochFlags.get(epoch)?.get(row.dataset.recordingId);
-          chip.title = epoch + (flag?.manual ? ' · Scelta manuale' : '');
-          if (flag?.manual) chip.dataset.manualOutlier = flag.status === 'flagged' ? 'outlier' : 'non-outlier';
-          chip.setAttribute('aria-label', row.dataset.subject + ' · ' + epoch + (flagged ? ' · Outlier' : ''));
-          chip.setAttribute('aria-pressed', 'false');
-          chip.setAttribute('aria-haspopup', 'dialog');
-          chip.onclick = event => identifySubject(row.dataset.recordingId, epoch, event.currentTarget);
-          chips.append(chip);
-        }
-        row.insertBefore(chips, row.lastElementChild);
-      } else {
-        const flag = flags.get(row.dataset.recordingId), badge = el('button', flagLabel(flag), 'outlier-badge outlier-' + (flag?.status || 'insufficient'));
-        badge.title = flagDescription(flag, false);
-        badge.setAttribute('aria-label', 'Outlier ' + flagLabel(flag) + '. ' + badge.title);
-        badge.setAttribute('aria-haspopup', 'dialog');
-        badge.dataset.subjectEpoch = ctx.epoch;
-        if (flag?.manual) badge.dataset.manualOutlier = flag.status === 'flagged' ? 'outlier' : 'non-outlier';
-        badge.onclick = event => identifySubject(row.dataset.recordingId, ctx.epoch, event.currentTarget);
-        row.insertBefore(badge, row.lastElementChild);
+      const chips = el('div', undefined, 'subject-epoch-chips');
+      chips.setAttribute('role', 'group');
+      chips.setAttribute('aria-label', 'Stimoli con dati per ' + row.dataset.subject);
+      const epochs = summary ? JSON.parse(row.dataset.epochs || '[]') : [ctx.epoch];
+      for (const epoch of epochs) {
+        const flag = (summary ? epochFlags.get(epoch) : flags)?.get(row.dataset.recordingId);
+        const flagged = flag?.status === 'flagged';
+        const chip = el('button', stimulusLabel(epoch) + (flagged ? ' · Outlier' : ''),
+          'subject-epoch-chip' + (flagged ? ' is-outlier' : '') +
+          (summary ? '' : ' outlier-badge outlier-' + (flag?.status || 'insufficient')));
+        chip.dataset.subjectEpoch = epoch;
+        chip.title = epoch + ' · ' + flagDescription(flag, summary);
+        if (flag?.manual) chip.dataset.manualOutlier = flagged ? 'outlier' : 'non-outlier';
+        annotateOutlierSource(chip, flag);
+        chip.setAttribute('aria-label', row.dataset.subject + ' · ' + epoch + (flagged ? ' · Outlier' : '') +
+          (flag?.manual ? ' · Identificazione manuale' : flagged ? ' · Identificazione automatica' : ''));
+        chip.setAttribute('aria-pressed', 'false');
+        chip.setAttribute('aria-haspopup', 'dialog');
+        chip.onclick = event => identifySubject(row.dataset.recordingId, epoch, event.currentTarget);
+        chips.append(chip);
       }
+      row.insertBefore(chips, row.lastElementChild);
       const group=groups.find(group=>group.id===groupFor(row.dataset.recordingId))||groups[0];
       const groupBadge=el('button',group.name,'subject-group-label subject-group-button');
       groupBadge.dataset.editSubjectGroup=row.dataset.recordingId;
@@ -773,7 +857,7 @@
     context=e.detail;currentMode=context.mode;
     sampleRecords = context.dataset.recordings;
     sampleSelection = new Set(context.records.map(record => record.id));
-    const key=JSON.stringify([context.mode,context.metric,context.mode==='series'?context.epoch:null,context.o,$('aggregation').value,context.dataset.recordings.map(r=>r.id),context.analysisInput.epochs,context.analysisInput.alignmentOptions?.range,context.analysisInput.alignmentOptions?.method]);if(key!==isolationKey||isolationDataset!==context.dataset){isolation.reset();isolationKey=key;isolationDataset=context.dataset;}subview();groupEditor();updateOutliers(context);$('runStats').disabled=false;
+    const key=JSON.stringify([context.mode,context.metric,context.mode==='series'?context.epoch:null,context.o,$('aggregation').value,context.dataset.recordings.map(r=>r.id),context.analysisInput.epochs,context.analysisInput.alignmentOptions?.range,context.analysisInput.alignmentOptions?.method]);if(key!==isolationKey||isolationDataset!==context.dataset){isolation.reset();isolationKey=key;isolationDataset=context.dataset;}subview();groupEditor();updateOutliers(context);$('runStats').disabled=context.mode==='series'&&context.analysisInput.items.length<2;
     populateMixedOptions();
     methodDescription();
     $('statsStatus').textContent = '';
@@ -807,14 +891,35 @@
   }, true);
   document.addEventListener('click', event => {
     if (isolation.target?.type !== 'subject') return;
-    if (event.target?.closest?.('.trace-isolate-button, #isolateOutliers, #restoreIsolation, .chart-panner, .chart-navigation, #chart [role="button"], .subject-epoch-chip, #pointOutlierMenu, #subjectGroupMenu, dialog, [aria-haspopup="dialog"]')) return;
+    if (event.target?.closest?.('.trace-isolate-button, #isolateOutliers, #restoreIsolation, .chart-panner, .chart-navigation, #chart [role="button"], .subject-epoch-chip, #pointOutlierMenu, #subjectGroupMenu, #videoCard, #etTimeline, #selectSearchPopup, dialog, .command-menu, .command-trigger, [aria-haspopup="dialog"]')) return;
     dismissIsolation();
   });
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!outlierMenu.matches?.(':popover-open')&&!document.querySelector?.('dialog[open]'))dismissIsolation();});
   $('restoreIsolation').onclick=()=>{isolation.reset();if(context)updateIsolationControls(context);};
-  function refreshOutlierFeedback(){if(!context)return;const ctx=context;return MetricsBusy.run('Ricerca degli outlier in corso…',async()=>{if(context===ctx)updateOutliers(ctx);}).catch(error=>{$('outlierContext').textContent=error.message;});}
+  let editingOutlierSettings=false,savedOutlierSettings=null,outlierSettingsChanged=false;
+  const outlierFields=['outlierSeries','outlierSummary'];
+  connectMetricsSettings({
+    trigger:$('openOutlierSettings'),dialog:$('outlierSettingsDialog'),
+    begin:()=>{
+      editingOutlierSettings=true;
+      savedOutlierSettings=outlierFields.map(id=>$(id).value);
+      $('outlierSeries').closest('.control-block').hidden=currentMode==='summary';
+      $('summaryOutlierControl').hidden=currentMode!=='summary';
+    },
+    accept:()=>{
+      outlierSettingsChanged=outlierFields.some((id,i)=>$(id).value!==savedOutlierSettings[i]);
+      editingOutlierSettings=false;return true;
+    },
+    discard:()=>{
+      outlierFields.forEach((id,i)=>{$(id).value=savedOutlierSettings[i];});
+      editingOutlierSettings=false;
+      if(document.dispatchEvent)document.dispatchEvent(new Event('metrics-settings-restored'));
+    },
+    applied:()=>{if(outlierSettingsChanged)return refreshOutlierFeedback();}
+  });
+  function refreshOutlierFeedback(){if(editingOutlierSettings||!context)return;if(context.render)return context.render();const ctx=context;return MetricsBusy.run('Ricerca degli outlier in corso…',async()=>{if(context===ctx)updateOutliers(ctx);}).catch(error=>{$('outlierContext').textContent=error.message;});}
   $('outlierSeries').onchange=refreshOutlierFeedback;$('outlierSummary').onchange=refreshOutlierFeedback;
-  const statsSettingsIds = ['design', 'nullValue', 'permutations', 'seed', 'temporalCorrection', 'betweenFactor'];
+  const statsSettingsIds = ['design', 'nullValue', 'permutations', 'seed', 'temporalCorrection', 'betweenFactor', 'factorEffect'];
   function validThresholds(thresholds) {
     if (!thresholds) return false;
     const { single, double, triple } = thresholds;
@@ -842,7 +947,7 @@
       p_threshold_single: pThresholds.single, p_threshold_double: pThresholds.double, p_threshold_triple: pThresholds.triple };
   }
   const readStatsSettings = () => ({
-    values: statsSettingsIds.map(id => $(id).value),
+    factorState:factorSnapshot(), values: statsSettingsIds.map(id => $(id).value),
     groups: groups.map(group => ({...group})), nextGroup,
     assignments: [...assignments], exclusions: [...statsExclusions],
     mixedEpochs: Array.from($('mixedEpochs').selectedOptions, option => option.value).filter(Boolean)
@@ -880,6 +985,8 @@
       const saved = previousSettings;
       previousSettings = null;
       statsSettingsIds.forEach((id, index) => { $(id).value = saved.values[index]; });
+      const factorState=saved.factorState;
+      factorArchive=factorState.factors;activeFactorId=factorState.active;selectedFactorIds=factorState.selected;activeFactorName=factorState.factors.find(f=>f.id===activeFactorId).name;
       groups = saved.groups;
       nextGroup = saved.nextGroup;
       assignments = new Map(saved.assignments);
@@ -898,7 +1005,7 @@
     capture() {
       rememberReport();
       return {
-        groups, nextGroup, assignments:[...assignments], exclusions:[...statsExclusions],
+        betweenFactors:factorSnapshot(), factorEffect:$('factorEffect').value, groups, nextGroup, assignments:[...assignments], exclusions:[...statsExclusions],
         manual:[...manualOutliers], mixedEpochs:mixedEpochSelection, pThresholds,
         subviews:{...subviews}, factors:{...modelFactors,[currentMode]:$('betweenFactor').value},
         significant:{...significantOnlyByMode,[currentMode]:$('significantOnly').checked},
@@ -910,6 +1017,7 @@
     },
     validate(s) {
       const valid = MetricsProject.requireValid;
+      if(s.betweenFactors)MetricsFactorial.validate(s.betweenFactors);
       valid(Array.isArray(s.groups) && s.groups.length >= 2 && s.groups.every(g => typeof g.id === 'string' && typeof g.name === 'string'));
       valid(Number.isSafeInteger(s.nextGroup) && validThresholds(s.pThresholds));
       valid(Array.isArray(s.assignments) && s.assignments.every(p => Array.isArray(p) && typeof p[0] === 'string' && s.groups.some(g => g.id === p[1])));
@@ -980,6 +1088,9 @@
       $('statsStatus').textContent='Risultati già calcolati per questa selezione.';
     },
     restore(s, mode) {
+      const factors=s.betweenFactors;
+      factorArchive=factors?.factors??[];activeFactorId=factors?.active??'factor-group';selectedFactorIds=factors?.selected??[activeFactorId];activeFactorName=factors?.factors.find(f=>f.id===activeFactorId)?.name??'Gruppo';
+      $('factorEffect').value=s.factorEffect??'0';
       groups=s.groups; nextGroup=s.nextGroup; assignments=new Map(s.assignments); statsExclusions=new Set(s.exclusions);
       for (const [key,value] of s.manual) manualOutliers.set(key,value);
       mixedEpochSelection=s.mixedEpochs; pThresholds=s.pThresholds; restoreThresholdFields();
@@ -1067,6 +1178,12 @@
     output.replaceChildren();
     if (!report) return;
     const visible = significantOnly ? results.filter(row => Number.isFinite(row.pAdjusted) && row.pAdjusted <= resultMeta.alpha) : results;
+    if(report.factorialPoints && resultMeta.view==='series'){
+      table(targetId,['Effetto','Tempo [s]','N','F','gdl 1','gdl 2','MS effetto','MS errore','η² parziale','p grezzo','p finale','Correzione'],
+        report.factorialPoints.filter(row=>!significantOnly||row.pAdjusted<=resultMeta.alpha).map(row=>[
+          row.label,fmt(row.time),row.n,fmt(row.statistic),row.df1,row.df2,fmt(row.msEffect),fmt(row.msError),fmt(row.eta),fmt(row.pUncorrected),fmt(row.pAdjusted),row.correction
+        ]),'Tutti gli effetti fattoriali · max-F nel tempo');
+    }
     const type = resultMeta.view === 'series' ? 'Tempo [s]' : 'Epoca';
     const clusterMode = resultMeta.correction === 'cluster-mass';
     const alpha = formatThreshold(resultMeta.alpha);
@@ -1078,6 +1195,8 @@
     for (const [kind, [caption]] of Object.entries(inferentialSettings)) {
       const rows = visible.filter(row => row.kind === kind);
       if (!rows.length) continue;
+      const displayCaption=kind==='mixed'&&resultMeta.between_factors&&JSON.parse(resultMeta.between_factors).length>1
+        ? resultMeta.design==='mixed'?'ANOVA mista fattoriale a permutazioni':'ANOVA fattoriale a permutazioni' : caption;
       if (kind === 'cluster') {
         table(targetId, ['Inizio [s]', 'Fine [s]', 'Campioni', 'Direzione', 'N', 'Soglia', 'Massa', 'Picco [s]',
           resultMeta.design === 'one' ? 't al picco' : 'F al picco', 'p del cluster', 'Ricampionamenti'],
@@ -1087,7 +1206,7 @@
         const heading = kind === 'mixed' ? 'Effetto' : kind === 'repeated' ? 'Epoche' : type;
         table(targetId, [heading, 'N', 'gdl 1', 'gdl 2', 'QM effetto', 'QM errore', 'F', 'η² parziale', ...adjusted],
           rows.map(row => [row.label, row.n, row.df1, row.df2, fmt(row.msEffect), fmt(row.msError),
-            fmt(row.statistic), fmt(row.eta), ...pValues(row)]), caption);
+            fmt(row.statistic), fmt(row.eta), ...pValues(row)]), displayCaption);
       } else {
         const independent = kind === 'posthoc';
         const target = ['paired', 'mixedPaired'].includes(kind) ? 'Coppia di epoche' : independent ? 'Epoca · confronto' : type;
@@ -1139,10 +1258,11 @@
       const eligible = analysisRecords.filter(record => !statsExclusions.has(record.id));
       const manuallyExcluded = analysisRecords.filter(record => statsExclusions.has(record.id));
       if (eligible.length < 2) throw new Error('Seleziona almeno 2 soggetti per il campione statistico.');
+      const summaryRows=ctx.mode==='summary'?ctx.analysisInput.rows.filter(row=>{const record=analysisRecords.find(item=>item.subject===row.subject);return record&&!cellOutliers.isExcluded(record.id,row.epoch,ctx.metric,ctx.mode);}):[];
       let matrix;
       let testAlignment = ctx.analysisInput.alignment;
       if (ctx.mode === 'series') {
-        const items = ctx.analysisInput.items.filter(item => !statsExclusions.has(item.r.id));
+        const items = ctx.analysisInput.items.filter(item => !statsExclusions.has(item.r.id)&&!cellOutliers.isExcluded(item.r.id,ctx.epoch,ctx.metric,ctx.mode));
         if (items.length < 2) throw new Error('Servono almeno 2 soggetti con serie utilizzabili.');
         if (items.length !== ctx.analysisInput.items.length) {
           testAlignment = C.align(items.map(item => item.series), ctx.analysisInput.alignmentOptions);
@@ -1159,17 +1279,21 @@
           matrix = A.completeSummaryMatrix(eligible, epochs, rows);
           matrix.epochs = epochs;
         } else if (design === 'between') {
-          matrix = A.independentStimuliMatrix(eligible, ctx.analysisInput.epochs, ctx.analysisInput.rows);
-        } else matrix = A.completeSummaryMatrix(eligible, ctx.analysisInput.epochs, ctx.analysisInput.rows);
+          matrix = A.independentStimuliMatrix(eligible, ctx.analysisInput.epochs, summaryRows);
+        } else matrix = A.completeSummaryMatrix(eligible, ctx.analysisInput.epochs, summaryRows);
       }
       if(matrix.subjects.length<2)throw new Error('Servono almeno 2 soggetti con dati completi.');
       if(matrix.times.length*matrix.subjects.length*permutations>300000000)throw new Error('Analisi troppo estesa: riduci permutazioni, intervallo o risoluzione temporale.');
       const independent = design === 'between';
-      const analysisGroups = independent ? matrix.stimuli.map((epoch, i) => ({id: 'stimulus-' + i, name: epoch})) : groups;
-      const subjects=matrix.subjects.map(s=>({...s,groupIndex:independent?s.groupIndex:groups.findIndex(g=>g.id===groupFor(s.id))}));
-      if(['multi','mixed'].includes(design)&&groups.some((_,i)=>subjects.filter(s=>s.groupIndex===i).length<2))throw new Error('Assegna almeno 2 soggetti utilizzabili a ciascun gruppo.');
+      const definitions=['multi','mixed'].includes(design)?factorSnapshot().factors.filter(f=>selectedFactorIds.includes(f.id)):[];
+      if(['multi','mixed'].includes(design)&&!definitions.length)throw new Error('Seleziona almeno un fattore da includere nel modello.');
+      if(definitions.length>4)throw new Error('Seleziona al massimo quattro fattori per questo modello.');
+      const composed=definitions.length?MetricsFactorial.compose(matrix.subjects,definitions):null;
+      const analysisGroups = independent ? matrix.stimuli.map((epoch, i) => ({id: 'stimulus-' + i, name: epoch})) : composed?.groups??groups;
+      const subjects=composed?.subjects??matrix.subjects.map(s=>({...s,groupIndex:independent?s.groupIndex:groups.findIndex(g=>g.id===groupFor(s.id))}));
+      if(['multi','mixed'].includes(design)&&analysisGroups.some((_,i)=>subjects.filter(s=>s.groupIndex===i).length<2))throw new Error('Servono almeno 2 soggetti utilizzabili in ogni combinazione osservata dei fattori selezionati.');
       $('runStats').disabled=true;
-      const within=design==='within', mixed=design==='mixed';
+      const within=design==='within', mixed=design==='mixed', factorialOmnibus=ctx.mode==='summary'&&definitions.length>1;
       if ((mixed || independent) && ctx.mode !== 'summary') throw new Error('Il disegno misto è disponibile nel riepilogo temporale.');
       if(within&&ctx.mode!=='summary')throw new Error('Il confronto tra epoche è disponibile nel riepilogo temporale.');
       const clusterMode = ctx.mode === 'series' && $('temporalCorrection').value === 'cluster';
@@ -1179,7 +1303,8 @@
         subjects, times: matrix.times, breaks, seed, mode: independent ? 'multi' : design, nullValue, permutations,
         correction: clusterMode ? 'cluster' : 'maxT',
         epochs: mixed ? matrix.epochs : within ? ctx.analysisInput.epochs : [],
-        groupNames: ['multi', 'mixed', 'between'].includes(design) && ctx.mode === 'summary' ? analysisGroups.map(group => group.name) : [],
+        groupNames: ['multi', 'mixed', 'between'].includes(design) && (ctx.mode === 'summary'||definitions.length>1) ? analysisGroups.map(group => group.name) : [],
+        factors:composed?.factors??[],effectIndex:Number($('factorEffect').value)||0,
         signal: controller.signal, onStatus: message => job.update(message),
         onProgress: (done, total, phase) => {
           if (ticket === version) job.update(phase + ' in corso…', {value: done, max: total});
@@ -1200,8 +1325,8 @@
       results = clusterMode
         ? computed.clusters.map(cluster => ({ ...cluster, kind: 'cluster', n: subjects.length }))
         : points.map((p, index) => ({
-          ...p, n: subjects.length, index: within || mixed ? null : index, label: within || mixed ? p.label : labels[index],
-          kind: mixed ? 'mixed' : within ? (p.epochA ? 'paired' : 'repeated') : design === 'one' ? 'one' : 'groups'
+          ...p, n: subjects.length, index: within || mixed || factorialOmnibus ? null : index, label: within || mixed || factorialOmnibus ? p.label : labels[index],
+          kind: mixed || factorialOmnibus ? 'mixed' : within ? (p.epochA ? 'paired' : 'repeated') : design === 'one' ? 'one' : 'groups'
         }));
       const posthoc = (computed.posthoc ?? []).map(p => ({
         ...p, kind: p.kind ?? 'posthoc', index: p.epochIndex ?? null,
@@ -1218,9 +1343,20 @@
         if (matrix.stimuli.length === 2) results = [];
       }
       results.push(...posthoc);
-      resultMeta={view:ctx.mode,metric:ctx.metric,epoch:ctx.mode==='series'?ctx.epoch:'',aggregation:ctx.mode==='summary'?$('aggregation').value:'',normalization:ctx.o.norm,baseline:ctx.o.norm==='none'?'':ctx.o.baseline,baseline_from:Number.isFinite(ctx.o.baseFrom)?ctx.o.baseFrom:'',baseline_to:Number.isFinite(ctx.o.baseTo)?ctx.o.baseTo:'',mad_scale:ctx.o.scaled?1.4826:1,analysis_from:Number.isFinite(ctx.o.from)?ctx.o.from:'',analysis_to:Number.isFinite(ctx.o.to)?ctx.o.to:'',design,null_value:within?'':nullValue,permutations,seed,engine:'webR / permuco',resamples:computed.resamples,correction:clusterMode?'cluster-mass':within?'max-|T| (post-hoc only)':design==='one'?'max-abs-T':'max-F',family:within?'all epoch pairs for selected metric':ctx.mode==='series'?'all tested times':'all tested epochs',included_subjects:subjects.map(s=>s.subject).join('; '),manually_excluded_subjects:manuallyExcluded.map(r=>r.subject).join('; '),excluded_subjects:analysisRecords.filter(r=>!subjects.some(s=>s.id===r.id)).map(r=>r.subject).join('; '),group_assignments:['multi','mixed','between'].includes(design)?subjects.map(s=>`${s.subject}:${analysisGroups[s.groupIndex].name}`).join('; '):'',grid_step:ctx.mode==='series'?(testAlignment.step ?? ''):'',max_gap:ctx.o.maxGap??'auto:3*native_median_step',interpolation:ctx.mode==='series'?(ctx.analysisInput.alignmentOptions?.method ?? ''):'',outlier_method:$(ctx.mode==='series'?'outlierSeries':'outlierSummary').value};
-      if (mixed) Object.assign(resultMeta, {correction: 'Holm', family: 'three mixed-design omnibus effects',
-        formula: 'value ~ group * epoch + Error(subject/epoch)', permutation_method: 'Rd_kheradPajouh_renaud'});
+      resultMeta={view:ctx.mode,metric:ctx.metric,epoch:ctx.mode==='series'?ctx.epoch:'',aggregation:ctx.mode==='summary'?$('aggregation').value:'',normalization:ctx.o.norm,baseline:ctx.o.norm==='none'?'':(ctx.mode==='series'?(ctx.o.baselines?.[ctx.epoch]??ctx.o.baseline):ctx.o.baseline),baseline_assignments:JSON.stringify(ctx.o.baselines??{}),baseline_by_subject:JSON.stringify(ctx.o.subjectBaselines??{}),baseline_by_group:JSON.stringify(ctx.o.baselineGroups??{}),baseline_from:Number.isFinite(ctx.o.baseFrom)?ctx.o.baseFrom:'',baseline_to:Number.isFinite(ctx.o.baseTo)?ctx.o.baseTo:'',mad_scale:ctx.o.scaled?1.4826:1,analysis_from:Number.isFinite(ctx.o.from)?ctx.o.from:'',analysis_to:Number.isFinite(ctx.o.to)?ctx.o.to:'',design,null_value:within?'':nullValue,permutations,seed,engine:'webR / permuco',resamples:computed.resamples,correction:clusterMode?'cluster-mass':within?'max-|T| (post-hoc only)':design==='one'?'max-abs-T':'max-F',family:within?'all epoch pairs for selected metric':ctx.mode==='series'?'all tested times':'all tested epochs',included_subjects:subjects.map(s=>s.subject).join('; '),manually_excluded_subjects:manuallyExcluded.map(r=>r.subject).join('; '),excluded_subjects:analysisRecords.filter(r=>!subjects.some(s=>s.id===r.id)).map(r=>r.subject).join('; '),group_assignments:['multi','mixed','between'].includes(design)?subjects.map(s=>`${s.subject}:${analysisGroups[s.groupIndex].name}`).join('; '):'',grid_step:ctx.mode==='series'?(testAlignment.step ?? ''):'',max_gap:ctx.o.maxGap??'auto:3*native_median_step',interpolation:ctx.mode==='series'?(ctx.analysisInput.alignmentOptions?.method ?? ''):'',outlier_method:$(ctx.mode==='series'?'outlierSeries':'outlierSummary').value};
+      if(definitions.length)Object.assign(resultMeta,{
+        between_factors:JSON.stringify(composed.factors),
+        factor_assignments:JSON.stringify(subjects.map(s=>({subject:s.subject,levels:s.factorLevels}))),
+        displayed_effect:ctx.mode==='series'?$('factorEffect').selectedOptions[0]?.textContent:'',
+        baseline_assignments:JSON.stringify(ctx.o.baselines??{})
+      });
+      if (mixed) Object.assign(resultMeta, {correction: 'Holm', family: definitions.length>1?'all selected factorial omnibus effects':'three mixed-design omnibus effects',
+        formula: 'value ~ '+definitions.map(f=>f.name).join(' * ')+' * epoch + Error(subject/epoch)', permutation_method: 'Rd_kheradPajouh_renaud'});
+      if(definitions.length>1&&!mixed)Object.assign(resultMeta,{
+        permutation_method:'freedman_lane',formula:'value ~ '+definitions.map(f=>f.name).join(' * '),
+        factorial_results:JSON.stringify(computed.allPoints),family:'selected factorial effects × tested times',
+        ...(ctx.mode==='summary'?{correction:'Holm'}:{between_effect_correction:'Bonferroni'})
+      });
       if (independent) Object.assign(resultMeta, {correction: matrix.stimuli.length === 2 ? 'none (one independent comparison)' : 'max-|T|',
         family: 'all independent stimulus pairs', assignment: 'stimulus observed for each subject'});
       const categories=ctx.mode==='summary'?(matrix.stimuli ?? labels):null;
@@ -1228,6 +1364,7 @@
         confidence_level: 0.95, ci_method: 'pointwise Student t',
         analysis_samples: matrix.times.length, dropped_times: matrix.dropped ?? '',
         selected_epochs: JSON.stringify(categories ?? [ctx.epoch]),
+        excluded_cells:JSON.stringify(cellOutliers.excluded(analysisRecords,ctx.mode==='series'?[ctx.epoch]:ctx.analysisInput.epochs,ctx.metric,ctx.mode)),
         cluster_threshold: computed.threshold ?? '', webr_version: computed.software.webR,
         r_version: computed.software.R, permuco_version: computed.software.permuco,
         rng: 'Mersenne-Twister / Inversion / Rejection', warnings: (computed.warnings ?? []).join(' | '),
@@ -1238,6 +1375,7 @@
         groupNames: summaryGroups.map(group => group.name), groupSizes: summaryGroups.map(group => group.subjects.length),
         points, posthoc, paired:computed.paired ?? [], categories
       };
+      if(computed.allPoints)report.factorialPoints=computed.allPoints;
       updateResultThresholds();
       renderStatPlot();
       $('exportStats').disabled = false;
@@ -1368,7 +1506,7 @@
       const rows = source.map(row => {
         if (clusterMode) return {
           ...metadata, test: row.n ? inferentialSettings.cluster[0] : 'Nessun cluster',
-          resampling: metadata.design === 'one' ? 'sign flips by subject' : 'group-label permutations',
+          resampling: metadata.permutation_method ?? (metadata.design === 'one' ? 'sign flips by subject' : 'group-label permutations'),
           formation_alpha: .05, mass_function: metadata.design === 'one' ? 'sum(t^2)' : 'sum(F)',
           start_s: row.start, end_s: row.end, samples: row.samples,
           direction: row.n ? clusterDirection(row.direction) : '', df1: row.df1, df2: row.df2,
@@ -1389,9 +1527,9 @@
         return {
           ...metadata, resamples: row.resamples ?? metadata.resamples, target: row.label,
           time_s: metadata.view === 'series' ? run.times[index] : '',
-          family: metadata.design === 'between' ? 'all independent stimulus pairs' : metadata.design === 'mixed' ? kind === 'mixed' ? 'three mixed-design omnibus effects' : 'all simple effects: paired and independent' : kind === 'posthoc' ? 'all group pairs × selected epochs'
+          family: metadata.design === 'between' ? 'all independent stimulus pairs' : metadata.design === 'mixed' ? kind === 'mixed' ? metadata.family : 'all simple effects: paired and independent' : kind === 'posthoc' ? 'all group pairs × selected epochs'
             : kind === 'repeated' ? 'all selected epochs (single omnibus)' : metadata.family,
-          test: row.test || inferentialSettings[kind][0], resampling: inferentialSettings[kind][1],
+          test: row.test || inferentialSettings[kind][0], resampling: ['groups','mixed'].includes(kind)?metadata.permutation_method??inferentialSettings[kind][1]:inferentialSettings[kind][1],
           epoch_a: row.epochA, epoch_b: row.epochB, mean_difference: row.meanDifference,
           std_error: row.se, contrast_ci_low: row.ciLow, contrast_ci_high: row.ciHigh,
           effect_measure: ['paired', 'mixedPaired'].includes(kind) ? 'Cohen dz' : kind === 'one' || kind === 'posthoc' ? 'Cohen d' : 'partial eta squared',
@@ -1413,12 +1551,13 @@
   function exportInput(run,metadata) {
     return MetricsBusy.run('Preparazione dei dati del test…', async () => {
       const series = metadata.view === 'series';
+      const factorColumns=metadata.between_factors?JSON.parse(metadata.between_factors):[];
       const headers = ['subject_index', 'subject_id', 'subject', 'group_index', 'group',
-        'sample_index', series ? 'time_s' : 'epoch', 'break_before', 'value'];
+        'sample_index', series ? 'time_s' : 'epoch', 'break_before', 'value',...factorColumns.map(f=>'factor:'+f.name)];
       const rows = run.subjects.flatMap((subject, subjectIndex) => subject.values.map((value, index) => {
         const group = ['multi', 'mixed', 'between'].includes(metadata.design) ? subject.groupIndex : 0;
         return [subjectIndex + 1, subject.id, subject.subject, group + 1, run.groupNames[group],
-          index + 1, series ? run.times[index] : subject.sourceEpoch ?? run.labels[index], run.breaks[index], value];
+          index + 1, series ? run.times[index] : subject.sourceEpoch ?? run.labels[index], run.breaks[index], value,...factorColumns.map((f,j)=>f.levels[subject.factorLevels?.[j]]??'')];
       }));
       downloadCsv('metrics-' + metadata.view + '-test-input.csv', headers, rows);
     }).catch(error => { $('statsStatus').textContent = error.message; });

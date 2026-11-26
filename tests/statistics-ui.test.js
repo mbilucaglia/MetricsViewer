@@ -51,7 +51,7 @@ function setup(flagged = [], records = ['a','b','c','d'].map(id=>({id,subject:id
   });
   const env={AbortController,sessionStorage:{getItem:()=>session,setItem:(_,value)=>{session=value;}},MetricsSignificantMedia:{rankIntervals:items=>items,showRanges:(ranges,meta)=>media.push({ranges,meta}),show:(results,meta)=>media.push({results,meta}),clear:()=>media.push(null)},document,MetricsCore:require('../js/core'),MetricsAnalysis:analysis,MetricsIsolation:require('../js/isolation'),MetricsWebR:{run:options=>{calls.push(options);return run(options);}},MetricsBusy:{start:()=>({step:async()=>{},update(){},end(){}}),run:async(_,fn)=>fn()},Blob,URL:{createObjectURL:b=>{blobs.push(b);return 'test';},revokeObjectURL(){}},setTimeout:()=>{}};
   const sandbox=vm.createContext(env);
-  for (const script of ['project','settings-dialog','statistics-ui']) vm.runInContext(fs.readFileSync(require.resolve('../js/'+script),'utf8'),sandbox);
+  for (const script of ['project','settings-dialog','cell-outliers','factorial','statistics-ui']) vm.runInContext(fs.readFileSync(require.resolve('../js/'+script),'utf8'),sandbox);
   const allRows=records.flatMap((r,i)=>['A','B','C'].map((epoch,j)=>({subject:r.subject,epoch,value:[i+1,2*i+3,3*i+2][j],n_samples:3})));
   function ready(epochs=['A','B','C'],mode='summary',rows=allRows,selection=records,prepared=()=>[],metric='AWI'){
     const ctx={mode,dataset:{recordings:records},records:selection,metric,epoch:epochs[0],o:{norm:'none',from:0,to:1},analysisInput:mode==='summary'?{epochs,rows:rows.filter(r=>epochs.includes(r.epoch))}:{items:records.map(r=>({r})),alignment:{time:[0,1],values:records.map((r,i)=>[i+1,i+2])}},exportRows:[],prepared,setVisualIsolation(){},plot:(traces,options)=>plots.push({traces,options})};
@@ -287,7 +287,7 @@ test('independent stimulus comparison sends disjoint subjects to webR and export
   assert.match(csv, /"3","c","c","2","B","1","B"/);
 });
 
-test('manual outlier flags are scoped to subject, stimulus and metric and export without excluding subjects', async () => {
+test('manual outlier flags are scoped to a cell and do not change global subject exclusions', async () => {
   const ui = setup();
   const prepared = (records, epoch) => records.map((r, i) => ({r,series:{time:[0,1],values:[i+1,i+2]}}));
   const ctx = ui.ready(['A','B'],'summary',ui.allRows,undefined,prepared);
@@ -489,4 +489,39 @@ test('single-result legacy projects migrate into the analysis archive', async ()
   assert.equal(second.get('exportStats').disabled,false);
   assert.equal(second.statsProject.capture().analyses.length,1);
   assert.equal(second.calls.length,0);
+});
+
+test('a flagged cell is removed from statistical input without excluding the subject in other epochs',async()=>{
+ const ui=setup(),prepared=records=>records.map((r,i)=>({r,series:{time:[0,1],values:[i+1,i+2]}}));
+ ui.ready(['A','B'],'summary',ui.allRows,undefined,prepared);
+ const anchor=ui.get('anchor');anchor.dataset.subjectId='a';
+ ui.handlers['metrics-isolate-subject']({detail:{id:'a',epoch:'A',anchor}});
+ ui.get('markPointOutlier').click();await ui.get('runStats').onclick();
+ assert.deepEqual(ui.calls.at(-1).subjects.map(s=>s.id),['b','c','d']);
+ assert.deepEqual(Array.from(ui.statsProject.capture().exclusions),[]);
+ ui.ready(['B'],'summary',ui.allRows,undefined,prepared);await ui.get('runStats').onclick();
+ assert.deepEqual(ui.calls.at(-1).subjects.map(s=>s.id),['a','b','c','d']);
+});
+
+
+test('Solo outlier previews exact subject by epoch cells, never healthy epochs of the same subject',()=>{
+ const ui=setup(),prepared=records=>records.map((r,i)=>({r,series:{time:[0,1],values:[i+1,i+2]}}));
+ let ctx=ui.ready(['A','B'],'summary',ui.allRows,undefined,prepared);
+ const anchor=ui.get('anchor');
+ for(const [id,epoch] of [['a','A'],['b','B']]){
+   anchor.dataset.subjectId=id;
+   ui.handlers['metrics-isolate-subject']({detail:{id,epoch,anchor}});
+   ui.get('markPointOutlier').click();
+ }
+ ctx=ui.ready(['A','B'],'summary',ui.allRows,undefined,prepared);
+ let preview;
+ ctx.setVisualIsolation=(ids,pair,cells)=>{preview=JSON.parse(JSON.stringify(cells));};
+ ui.get('isolateOutliers').click();
+ assert.deepEqual(preview,[{id:'a',epoch:'A'},{id:'b',epoch:'B'}]);
+ ui.get('subjectEpochFilter').value='B';
+ ui.get('subjectEpochFilter').handlers.change();
+ assert.deepEqual(preview,[{id:'b',epoch:'B'}]);
+ ui.get('isolateOutliers').click();
+ assert.deepEqual(preview,[]);
+ assert.deepEqual(Array.from(ui.statsProject.capture().exclusions),[]);
 });

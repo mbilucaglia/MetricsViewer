@@ -8,6 +8,7 @@
   const assert = (ok, message) => { if (!ok) throw new Error(message); };
   const object = x => x !== null && typeof x === 'object' && !Array.isArray(x);
   const label = x => typeof x === 'string' && x.trim().length > 0;
+  const eyeTracking=typeof module!=='undefined' && module.exports?require('./eye-tracking'):root.MetricsEyeTracking;
   function validate(data) {
     assert(object(data) && data.schema_version === 1, 'Formato non supportato: schema_version deve essere 1.');
     assert(data.time_unit === 's', 'time_unit deve essere "s" (secondi dall’inizio dell’epoca).');
@@ -21,8 +22,10 @@
       const epochs = new Set();
       for (const e of r.epochs) {
         assert(object(e) && label(e.id) && !epochs.has(e.id), `${r.subject}: identificativo epoca assente o duplicato.`); epochs.add(e.id);
-        assert(object(e.metrics) && Object.keys(e.metrics).length, `${r.subject}/${e.id}: metriche mancanti.`);
-        for (const [name, s] of Object.entries(e.metrics)) {
+        if(e.eye_tracking!==undefined)eyeTracking.validate(e.eye_tracking,r.subject+'/'+e.id);
+        assert((object(e.metrics) && (Object.keys(e.metrics).length || e.eye_tracking)) ||
+          (e.metrics===undefined && e.eye_tracking), `${r.subject}/${e.id}: metriche mancanti.`);
+        for (const [name, s] of Object.entries(e.metrics??{})) {
           const at = `${r.subject}/${e.id}/${name}`;
           assert(label(name) && object(s) && Array.isArray(s.time) && Array.isArray(s.values), `${at}: time e values devono essere array.`);
           assert(s.time.length === s.values.length, `${at}: time e values hanno lunghezze diverse.`);
@@ -45,8 +48,13 @@
           if (!epochs.has(epoch.id)) {
             epochs.set(epoch.id, { ...epoch, metrics: Object.create(null) });
           }
-          const { metrics } = epochs.get(epoch.id);
-          for (const [name, series] of Object.entries(epoch.metrics)) {
+          const target=epochs.get(epoch.id),{metrics}=target;
+          if(epoch.eye_tracking){
+            assert(!target.eye_tracking || eyeTracking.same(target.eye_tracking,epoch.eye_tracking),
+              `Eye tracking in conflitto per ${recording.subject} / ${epoch.id}.`);
+            target.eye_tracking=epoch.eye_tracking;
+          }
+          for (const [name, series] of Object.entries(epoch.metrics??{})) {
             const previous = metrics[name];
             if (!previous?.time.length) {
               metrics[name] = series;
@@ -94,15 +102,19 @@
   function normalize(series,baseline,method='none',from=-Infinity,to=Infinity,scaled=true){
     return applyNormalization(series,normalizationStats(baseline,method,from,to,scaled));
   }
-  function normalizeAllEpochs(records,metric,{norm='none',baseline,baseFrom=-Infinity,baseTo=Infinity,scaled=true}={}){
+  function normalizeAllEpochs(records,metric,{norm='none',baseline,baselines={},subjectBaselines={},baseFrom=-Infinity,baseTo=Infinity,scaled=true}={}){
     const normalized=new Map();
     for(const r of records){
       const epochs=new Map();normalized.set(r.id,epochs);
-      let stats=null,baselineError=null;
-      try{stats=normalizationStats(r.epochs.find(e=>e.id===baseline)?.metrics[metric],norm,baseFrom,baseTo,scaled);}
-      catch(error){baselineError=error.message;}
+      const baselineStats=new Map();
       for(const e of r.epochs){
         const series=e.metrics[metric];if(!series)continue;
+        const source=Object.hasOwn(subjectBaselines,r.id)?subjectBaselines[r.id]:Object.hasOwn(baselines,e.id)?baselines[e.id]:baseline;
+        if(!baselineStats.has(source)){
+          try{baselineStats.set(source,{stats:normalizationStats(r.epochs.find(item=>item.id===source)?.metrics[metric],norm,baseFrom,baseTo,scaled)});}
+          catch(error){baselineStats.set(source,{error:error.message});}
+        }
+        const {stats,error:baselineError}=baselineStats.get(source);
         if(baselineError){epochs.set(e.id,{error:baselineError});continue;}
         try{epochs.set(e.id,applyNormalization(series,stats));}
         catch(error){epochs.set(e.id,{error:error.message});}
@@ -113,7 +125,7 @@
   function createNormalizationCache(){
     let previousRecords=null,previousKey=null,previousResult=null;
     return (records,metric,options)=>{
-      const key=JSON.stringify([metric,options.norm,options.baseline,options.baseFrom,options.baseTo,options.scaled]);
+      const key=JSON.stringify([metric,options.norm,options.baseline,options.baselines,options.subjectBaselines,options.baseFrom,options.baseTo,options.scaled]);
       if(records!==previousRecords||key!==previousKey){previousResult=normalizeAllEpochs(records,metric,options);previousRecords=records;previousKey=key;}
       return previousResult;
     };

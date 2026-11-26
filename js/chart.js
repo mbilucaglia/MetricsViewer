@@ -5,6 +5,7 @@
     const svgNS='http://www.w3.org/2000/svg';
     function svgEl(tag,attrs={},text){const e=document.createElementNS(svgNS,tag);for(const[k,v]of Object.entries(attrs))e.setAttribute(k,v);if(text!==undefined)e.textContent=text;return e;}
     const zoomByPlot = new Map();
+    const sampleTransport = $('sampleTransport');
     const categoryLayout = window.MetricsCategoryLayout.create();
 
     function redrawCategories(control) {
@@ -325,7 +326,12 @@
         lens.setAttribute('aria-pressed', String(state.zoom.selecting));
         state.svg.classList.toggle('is-zoom-mode', state.zoom.selecting);
       });
-      button('reset', 'reset', 'Ripristina la vista', () => state.view.reset('reset'));
+      const reset = button('reset', 'reset', 'Ripristina la vista', () => state.view.reset('reset'));
+      if (target === 'chart' && getMode() === 'series') {
+        const cluster = node('div', undefined, 'chart-navigation__playback-zoom');
+        cluster.append(sampleTransport, lens, reset);
+        element.append(cluster);
+      }
 
       return {
         element, sync,
@@ -723,10 +729,10 @@
       const { traces, options } = saved;
       $('chart').replaceChildren();plot(traces,options);
     }
-    function plot(traces,{categories=null,xLabel='Tempo dall’inizio dell’epoca [s]',hover=null,target='chart',title=null,bars=false,comparisons=[],significancePoints=[],significanceStep=null,significanceRanges=null,pThresholds={single:.05,double:.01,triple:.001}}={}, rendered = null){
+    function plot(traces,{sampleTitle=null,sampleLabel=null,categorySummaries=[],categories=null,xLabel='Tempo dall’inizio dell’epoca [s]',hover=null,target='chart',title=null,bars=false,comparisons=[],significancePoints=[],significanceStep=null,significanceRanges=null,pThresholds={single:.05,double:.01,triple:.001}}={}, rendered = null){
       const chart=$(target);
       const saved = { traces, options: {
-        categories, xLabel, hover, target, title, bars, comparisons, significancePoints, significanceStep, significanceRanges, pThresholds
+        sampleTitle, sampleLabel, categorySummaries, categories, xLabel, hover, target, title, bars, comparisons, significancePoints, significanceStep, significanceRanges, pThresholds
       } };
       const usesMetricScale = target === 'chart' || target === 'statsGroupPlot';
       if (usesMetricScale) lastPlots.set(target, saved);
@@ -740,8 +746,22 @@
       const compact = w < 470;
       const pannerSpace = usesMetricScale ? (compact ? 49 : 72) : 0;
       const rightPannerSpace = usesMetricScale ? (compact ? 22 : 28) : 0;
+      const categoryWidth=(w-(compact?47:65)-(compact?38:53))/Math.max(1,categories?.length??1);
+      const summaryLines=categorySummaries.map(lines=>lines.flatMap(line=>{
+        if(categoryWidth>=190)return [line];
+        const match=line.match(/^(.*?) \(IC 95%: (.*)\)$/);
+        if(!match)return [line];
+        const limit=Math.max(6,Math.floor(categoryWidth/6)-10);
+        const name=match[1].length>limit?match[1].slice(0,limit-1)+'…':match[1];
+        return [name+' · IC 95%','('+match[2]+')'];
+      }));
+      const sampleLines=(sampleLabel == null ? [] : Array.isArray(sampleLabel) ? sampleLabel : [sampleLabel]).flatMap(line=>{
+        if(!compact)return [line];
+        const match=line.match(/^(.*?) \(IC 95%: (.*)\)$/);
+        return match ? [match[1], 'IC 95%: '+match[2]] : [line];
+      });
       const p = { l: compact ? 47 : 65, r: (compact ? 16 : 25) + rightPannerSpace,
-        t: 25, b: (categories ? 70 : 84) + pannerSpace };
+        t: 25 + (sampleLines.length + (sampleTitle ? 1 : 0))*16, b: (categories ? 70 + Math.max(0,...summaryLines.map(lines=>lines.length))*16 : 84) + pannerSpace };
       const categoryPosition = index => categories ? categoryLayout.position(categories[index], index) : index;
       let xmin=Infinity,xmax=-Infinity,ymin=Infinity,ymax=-Infinity;
       for(const tr of traces)for(let i=0;i<tr.x.length;i++){if(!C.finite(tr.y[i]))continue;const d=tr.band?.[i]||0;xmin=Math.min(xmin,tr.x[i]);xmax=Math.max(xmax,tr.x[i]);ymin=Math.min(ymin,tr.y[i]-d);ymax=Math.max(ymax,tr.y[i]+d);}
@@ -824,6 +844,13 @@
       const hasVideoCursor = !categories && getMode() === 'series';
       const svg=svgEl('svg',{viewBox:`0 0 ${w} ${h}`,role:usesMetricScale||hasVideoCursor||(target==='chart'&&(momentMarkers||traces.some(t=>t.subjectId)))||significancePoints.length||significanceRanges?.length||annotations.length?'group':'img','aria-label':title||$('chartTitle').textContent});
       svg.dataset.exportHeight = h - pannerSpace;
+      if (sampleTitle) {
+        const limit=Math.max(8,Math.floor((w-p.l-p.r)/7));
+        const heading=svgEl('text',{x:p.l,y:19,class:'chart-sample-title'},sampleTitle.length>limit?sampleTitle.slice(0,limit-1)+'…':sampleTitle);
+        heading.append(svgEl('title',{},sampleTitle));
+        svg.append(heading);
+      }
+      sampleLines.forEach((line,i)=>svg.append(svgEl('text',{x:p.l,y:19+(i+(sampleTitle?1:0))*16,class:'chart-sample-summary'},line)));
       if (size?.height != null && h > size.height) svg.classList.add('chart-overflow');
       if (usesMetricScale) {
         svg.append(
@@ -880,6 +907,11 @@
         }
         tick.append(svgEl('title', {}, label));
         svg.append(tick);
+        for (const [index, line] of (summaryLines[x] ?? []).entries()) {
+          const detail=svgEl('text',{x:categoryX(x),y:h-p.b+40+index*16,'text-anchor':'middle',class:'chart-sample-summary'},line);
+          detail.dataset.categoryIndex=x;
+          svg.append(detail);
+        }
       }
       svg.append(svgEl('text',{x:w/2,y:h-12-pannerSpace,'text-anchor':'middle'},xLabel));
       const clipId=`${target}-plot-clip`;const defs=svgEl('defs'),clip=svgEl('clipPath',{id:clipId});clip.append(svgEl('rect',{x:p.l,y:p.t,width:w-p.l-p.r,height:h-p.t-p.b}));defs.append(clip);svg.append(defs);
@@ -964,6 +996,7 @@
       for(const tr of traces){
         const traceLayer=svgEl('g',{'data-trace-subject':tr.subjectId||''});
         if(tr.isolationOnly){traceLayer.dataset.isolationOnly='true';}
+        if(tr.excludedPreview){traceLayer.dataset.excludedPreview='true';}
         traceContent.append(traceLayer);
         if(tr.swarm&&categories){
           for(let i=0;i<tr.x.length;i++){
@@ -1081,10 +1114,24 @@
     function redrawSeries(traces) {
       const options = lastPlots.get('chart')?.options || {};
       $('chart').replaceChildren();
-      plot(traces, options);
+      const previews=previewBase ? lastPlots.get('chart').traces.filter(trace=>trace.excludedPreview) : [];
+      if(previewBase)previewBase={traces,options};
+      plot([...traces,...previews], options);
     }
 
+    let previewBase = null, previewKey = '';
+    function previewExcluded(traces, key) {
+      if (key === previewKey) return;
+      previewKey = key;
+      const saved = previewBase || lastPlots.get('chart');
+      if (!saved) return;
+      if (traces.length && !previewBase) previewBase = saved;
+      $('chart').replaceChildren();
+      plot([...saved.traces, ...traces], saved.options);
+      if (!traces.length) previewBase = null;
+    }
     function reset() {
+      previewBase = null; previewKey = '';
       momentMarkers = null;
       lastPlots.clear();
     }
@@ -1103,6 +1150,6 @@
       const position=categories?categoryLayout.position(categories[value],value):value;
       return !range||position>=range[0]-1e-9&&position<=range[1]+1e-9;
     }
-    return { plot, markMoments, redrawSeries, captureView, includesViewX, restoreView, clearZoom: () => { zoomByPlot.clear(); categoryLayout.reset(); }, reset };
+    return { plot, markMoments, redrawSeries, previewExcluded, captureView, includesViewX, restoreView, clearZoom: () => { zoomByPlot.clear(); categoryLayout.reset(); }, reset };
   };
 })();

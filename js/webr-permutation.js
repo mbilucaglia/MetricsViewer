@@ -299,6 +299,14 @@ local({
   if (seed >= 2^31) invisible(stats::runif(1L))
   input <- data.frame(value = as.numeric(t(Y)), subject = factor(rep(seq_len(N), each = K)),
                       group = factor(rep(group, each = K)), epoch = factor(rep(seq_len(K), N)))
+  formula <- value ~ group * epoch + Error(subject/epoch)
+  if (factor_n > 1L) {
+    levels_matrix <- matrix(as.integer(unlist(factor_values)), nrow=N, byrow=TRUE)
+    for (j in seq_len(factor_n)) input[[paste0("B",j)]] <- factor(rep(levels_matrix[,j],each=K))
+    formula <- stats::as.formula(paste("value ~",paste(c(paste0("B",seq_len(factor_n)),"epoch"),collapse=" * "),"+ Error(subject/epoch)"))
+    check <- stats::model.matrix(stats::as.formula(paste("~",paste(paste0("B",seq_len(factor_n)),collapse=" * "))),input)
+    if(qr(check)$rank<ncol(check)) stop("Fattori confusi o combinazioni assenti: il modello completo non è stimabile. Riduci i fattori o completa le celle.")
+  }
   P <- suppressWarnings(permuco::Pmat(n = N * K, np = requested + 1L, type = "permutation"))
   Pcols <- ncol(P)
   saved_table <- NULL
@@ -314,7 +322,7 @@ local({
     last <- min(Pcols, first + 99L)
     block <- P[, c(1L, seq.int(first, last)), drop = FALSE]
     attr(block, "type") <- "permutation"
-    fit <- suppressWarnings(permuco::aovperm(value ~ group * epoch + Error(subject/epoch),
+    fit <- suppressWarnings(permuco::aovperm(formula,
       data = input, P = block, method = "Rd_kheradPajouh_renaud"))
     if (is.null(saved_table)) {
       saved_table <- fit$table
@@ -325,7 +333,7 @@ local({
     progress("ANOVA mista", last - 1L, Pcols - 1L)
     first <- last + 1L
   }
-  effects <- c("group", "epoch", "group:epoch")
+  effects <- if (factor_n > 1L) attr(stats::terms(stats::as.formula(paste("~", paste(c(paste0("B",seq_len(factor_n)),"epoch"),collapse=" * ")))), "term.labels") else c("group", "epoch", "group:epoch")
   table <- saved_table[effects, , drop = FALSE]
   dist <- round(distribution[, effects, drop = FALSE], 10)
   if (any(!is.finite(table[, "F"]))) stop("ANOVA non stimabile: varianza residua nulla o disegno singolare.")
@@ -414,8 +422,85 @@ local({
 })
 `;
 
+
+  const factorialAnalysis = String.raw`
+local({
+ N<-as.integer(n);K<-as.integer(k);J<-as.integer(factor_n)
+ Y<-matrix(as.numeric(unlist(measurements)),nrow=N,byrow=TRUE)
+ L<-matrix(as.integer(unlist(factor_values)),nrow=N,byrow=TRUE)
+ input<-as.data.frame(lapply(seq_len(J),function(j)factor(L[,j])))
+ names(input)<-paste0("B",seq_len(J))
+ form<-stats::as.formula(paste("value ~",paste(names(input),collapse=" * ")))
+ effects<-attr(stats::terms(form),"term.labels");E<-length(effects)
+ X<-stats::model.matrix(stats::delete.response(stats::terms(form)),input)
+ if(qr(X)$rank<ncol(X)||N<=ncol(X))stop("Modello non stimabile: fattori confusi, combinazioni assenti o campione insufficiente.")
+ if(N*(requested+1L)*K*E>300000000||K*E*(requested+1L)>5000000)stop("Modello troppo esteso: riduci fattori, istanti o permutazioni.")
+ set.seed(as.integer(seed %% 2^31),kind="Mersenne-Twister",normal.kind="Inversion",sample.kind="Rejection")
+ if(seed>=2^31)invisible(stats::runif(1L))
+ P<-suppressWarnings(permuco::Pmat(N,np=requested+1L,type="permutation"));B<-ncol(P)
+ distributions<-lapply(seq_len(E),function(e)matrix(NA_real_,B,K))
+ statistics<-df1<-df2<-ms_effect<-ms_error<-eta<-matrix(NA_real_,E,K)
+ for(j in seq_len(K)){
+  input$value<-Y[,j];first<-2L
+  while(first<=B){
+   last<-min(B,first+99L);block<-P[,c(1L,seq.int(first,last)),drop=FALSE];attr(block,"type")<-"permutation"
+   fit<-suppressWarnings(permuco::aovperm(form,data=input,P=block,method="freedman_lane"))
+   if(first==2L){
+    tab<-fit$table[effects,,drop=FALSE]
+    if(any(!is.finite(tab[,"F"])))stop("Modello non stimabile: varianza residua nulla o disegno singolare.")
+    statistics[,j]<-tab[,"F"]
+    df1[,j]<-vapply(seq_len(E),function(e)sum(attr(fit$model.matrix,"assign")==e),integer(1))
+    df2[,j]<-fit$df.residual
+    ms_error[,j]<-sum(fit$residuals^2)/fit$df.residual
+    ms_effect[,j]<-statistics[,j]*ms_error[,j]
+    eta[,j]<-statistics[,j]*df1[,j]/(statistics[,j]*df1[,j]+df2[,j])
+    for(e in seq_len(E))distributions[[e]][1,j]<-fit$distribution[1,effects[e]]
+   }
+   for(e in seq_len(E))distributions[[e]][seq.int(first,last),j]<-fit$distribution[-1,effects[e]]
+   progress(paste("Modello fattoriale",j,"/",K),(j-1L)*(B-1L)+last-1L,K*(B-1L))
+   first<-last+1L
+  }
+ }
+ raw<-adjusted<-matrix(NA_real_,E,K)
+ for(e in seq_len(E)){
+  D<-round(distributions[[e]],10)
+  raw[e,]<-colMeans(sweep(D,2,D[1,],">="))
+  maxima<-apply(D,1,max)
+  adjusted[e,]<-pmin(1,E*vapply(D[1,],function(v)mean(maxima>=v),numeric(1)))
+ }
+ if(K==1L)adjusted[,1]<-p.adjust(raw[,1],"holm")
+ selected<-as.integer(effect_index)
+ if(selected<1L||selected>E)stop("Seleziona un effetto valido.")
+ D<-distributions[[selected]];observed<-D[1,]
+ start<-end<-mass<-cluster_p<-cluster_peak<-numeric()
+ threshold<-stats::qf(.95,df1[selected,1],df2[selected,1])
+ if(correction=="cluster"){
+  positions<-seq_len(K)+cumsum(as.integer(unlist(gaps)))
+  expanded<-matrix(0,nrow=B,ncol=max(positions));expanded[,positions]<-D
+  fit<-permuco::compute_clustermass(expanded,threshold,sum,"greater")
+  ids<-fit$main[positions,"cluster_id"]
+  for(id in unique(ids[ids>0])){
+   members<-which(ids==id);value<-fit$main[positions[members[1]],"statistic"]
+   start<-c(start,members[1]);end<-c(end,tail(members,1))
+   cluster_peak<-c(cluster_peak,members[which.max(observed[members])])
+   mass<-c(mass,value);cluster_p<-c(cluster_p,min(1,E*mean(round(fit$distribution,10)>=round(value,10))))
+  }
+ }
+ group<-factor(as.integer(unlist(membership)))
+ summaries<-lapply(levels(group),function(level){
+  values<-Y[group==level,,drop=FALSE];size<-nrow(values);sd<-apply(values,2,stats::sd)
+  list(mean=colMeans(values),sd=sd,margin=sd*stats::qt(.975,size-1L)/sqrt(size))
+ })
+ list(effects=effects,statistic=as.numeric(t(statistics)),raw=as.numeric(t(raw)),adjusted=as.numeric(t(adjusted)),
+  df1=as.numeric(t(df1)),df2=as.numeric(t(df2)),ms_effect=as.numeric(t(ms_effect)),ms_error=as.numeric(t(ms_error)),eta=as.numeric(t(eta)),
+  start=start,end=end,mass=mass,cluster_p=cluster_p,cluster_peak=cluster_peak,threshold=threshold,
+  mean=unlist(lapply(summaries,function(s)s$mean)),sd=unlist(lapply(summaries,function(s)s$sd)),margin=unlist(lapply(summaries,function(s)s$margin)),
+  resamples=B,software=c(R.version.string,as.character(utils::packageVersion("permuco"))))
+})
+`;
+
   async function run({ subjects, times, mode, correction, nullValue, permutations, seed, breaks,
-    epochs = [], groupNames = [], signal, onStatus = () => {}, onProgress = () => {} }) {
+    epochs = [], groupNames = [], factors = [], effectIndex = 0, signal, onStatus = () => {}, onProgress = () => {} }) {
     if (subjects.length < 2 || !times.length) throw new Error('Servono almeno 2 soggetti e un campione condiviso.');
     if (['within', 'mixed'].includes(mode) && (epochs.length < 2 || new Set(epochs).size !== times.length)) {
       throw new Error('Seleziona almeno due epoche distinte per il confronto entro soggetto.');
@@ -448,12 +533,17 @@ local({
       signal?.throwIfAborted();
       const shelter = await new runtime.Shelter();
       try {
-        const result = await shelter.evalR(progressCode + (mode === 'mixed' ? mixedAnalysis : analysis), {captureStreams: false, env: {
+        const result = await shelter.evalR(progressCode + (mode === 'mixed' ? mixedAnalysis : factors.length>1 ? factorialAnalysis : analysis), {captureStreams: false, env: {
           measurements: subjects.flatMap(subject => subject.values),
           n: subjects.length, k: times.length, mode, correction,
           null_value: mode === 'one' ? nullValue : 0, requested: permutations, seed,
           post_hoc: mode === 'multi' && groupNames.length > 0,
           membership: subjects.map(subject => ['multi', 'mixed'].includes(mode) ? subject.groupIndex + 1 : 1),
+          factor_n: factors.length,
+          ...(factors.length > 1 ? {
+            factor_values: subjects.flatMap(subject => subject.factorLevels),
+            effect_index: effectIndex + 1
+          } : {}),
           gaps: breaks.map(Number)
         }});
         for (const message of await runtime.flush()) {
@@ -466,14 +556,38 @@ local({
           return [name, value.type === 'list' ? unpack(value) : value.values];
         }));
         const data = unpack(payload);
+        if(factors.length>1 && mode!=='mixed'){
+          const B=data.resamples[0],K=times.length;
+          const effectLabel=effect=>effect.split(':').map(term=>factors[Number(term.slice(1))-1]?.name??term).join(' × ');
+          const allPoints=data.effects.flatMap((effect,e)=>times.map((time,j)=>{
+            const i=e*K+j;
+            return {effect:e,label:effectLabel(effect),time,test:'F fattoriale a permutazioni',statistic:data.statistic[i],
+              pUncorrected:data.raw[i],pAdjusted:data.adjusted[i],df1:data.df1[i],df2:data.df2[i],
+              msEffect:data.ms_effect[i],msError:data.ms_error[i],eta:data.eta[i],n:subjects.length,resamples:B,
+              correction:K===1?'Holm sugli effetti':'max-F nel tempo e Bonferroni tra effetti'};
+          }));
+          const points=K===1?allPoints:allPoints.filter(point=>point.effect===effectIndex);
+          const groups=groupNames.map((_,g)=>times.map((time,j)=>({time,mean:data.mean[g*K+j],sd:data.sd[g*K+j],margin:data.margin[g*K+j]})));
+          const clusters=data.start.map((start,i)=>({
+            startIndex:start-1,endIndex:data.end[i]-1,start:times[start-1],end:times[data.end[i]-1],samples:data.end[i]-start+1,
+            direction:0,statistic:data.mass[i],pAdjusted:data.cluster_p[i],threshold:data.threshold[0],
+            peakIndex:data.cluster_peak[i]-1,peakStatistic:points[data.cluster_peak[i]-1].statistic,
+            df1:points[0].df1,df2:points[0].df2,label:effectLabel(data.effects[effectIndex])
+          }));
+          const posthoc=times.length===1 && groupNames.length>1
+            ? (await run({subjects,times,mode:'multi',correction:'maxT',nullValue,permutations,seed,breaks,
+                groupNames,signal,onStatus,onProgress})).posthoc : [];
+          return {points,allPoints,groups,clusters,posthoc,resamples:B,threshold:data.threshold[0],warnings:[],
+            software:{webR:webRVersion,R:data.software[0],permuco:data.software[1]}};
+        }
         if (mode === 'mixed') {
           const n = subjects.length, B = data.resamples[0];
           const effects = {group: 'Gruppo', epoch: 'Epoca', 'group:epoch': 'Gruppo × Epoca'};
           const points = data.effects.map((effect, i) => ({
-            label: effects[effect], test: 'F misto a permutazioni', statistic: data.statistic[i],
+            label: factors.length>1 ? effect.split(':').map(term=>term==='epoch'?'Epoca':factors[Number(term.slice(1))-1]?.name??term).join(' × ') : effects[effect], test: 'F misto a permutazioni', statistic: data.statistic[i],
             pUncorrected: data.raw[i], pAdjusted: data.adjusted[i], df1: data.df1[i], df2: data.df2[i],
             msEffect: data.ms_effect[i], msError: data.ms_error[i], eta: data.eta[i],
-            n, resamples: B, correction: 'Holm sui tre effetti omnibus'
+            n, resamples: B, correction: 'Holm sugli effetti omnibus'
           }));
           const cells = data.comparisons;
           const posthoc = cells.type.map((type, i) => {

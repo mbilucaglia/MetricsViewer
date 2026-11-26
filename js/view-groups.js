@@ -1,7 +1,10 @@
 (function(root){
   'use strict';
   const $=id=>document.getElementById(id);
-  let records=[],draft=null;
+  let records=[],draft=null,factorDraft=null;
+  function saveFactorDraft(){const index=factorDraft.factors.findIndex(f=>f.id===factorDraft.active);factorDraft.factors[index]={...draft,id:factorDraft.active,name:$('viewerFactorName').value.trim()};}
+  function loadFactorDraft(){const f=factorDraft.factors.find(f=>f.id===factorDraft.active);draft={...f,groups:f.groups.map(g=>({...g})),assignments:f.assignments.map(p=>[...p])};$('viewerFactorName').value=f.name;paintNames();paintSubjects();}
+  function paintFactors(){ $('viewerFactor').replaceChildren(...factorDraft.factors.map(f=>{const o=node('option',f.name);o.value=f.id;return o;}));$('viewerFactor').value=factorDraft.active;$('viewerRemoveFactor').disabled=factorDraft.factors.length<2; }
   const node=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(tag==='button')e.type='button';return e;};
   function visible(){
     const terms=$('viewerGroupSearch').value.toLowerCase().split(',').map(s=>s.trim()).filter(Boolean);
@@ -37,11 +40,18 @@
   }
   connectMetricsSettings({
     trigger:$('openViewerGroups'),dialog:$('viewerGroupsDialog'),
-    begin:()=>{draft=root.MetricsGroups.snapshot();$('viewerGroupSearch').value='';$('viewerGroupError').textContent='';paintNames();paintSubjects();},
-    accept:()=>{try{root.MetricsGroups.apply(draft);$('groupAverages').checked=true;return true;}catch(error){$('viewerGroupError').textContent=error.message;return false;}},
+    begin:()=>{factorDraft=root.MetricsFactors.snapshot();$('viewerGroupSearch').value='';$('viewerGroupError').textContent='';paintFactors();loadFactorDraft();},
+    accept:()=>{try{saveFactorDraft();root.MetricsFactors.apply(factorDraft);$('groupAverages').checked=true;return true;}catch(error){$('viewerGroupError').textContent=error.message;return false;}},
     discard:()=>{draft=null;},
     applied:()=>{draft=null;document.dispatchEvent(new Event('metrics-view-groups-applied'));}
   });
+  $('viewerFactor').onchange=()=>{saveFactorDraft();factorDraft.active=$('viewerFactor').value;loadFactorDraft();};
+  $('viewerFactorName').onchange=()=>{saveFactorDraft();paintFactors();};
+  $('viewerAddFactor').onclick=()=>{
+    saveFactorDraft();let index=1;while(factorDraft.factors.some(f=>f.id==='factor-'+index))index++;
+    const id='factor-'+index;factorDraft.factors.push({id,name:'Fattore '+index,groups:[{id:'g1',name:'Livello 1'},{id:'g2',name:'Livello 2'}],assignments:[],nextGroup:3});factorDraft.active=id;paintFactors();loadFactorDraft();
+  };
+  $('viewerRemoveFactor').onclick=()=>{factorDraft.factors=factorDraft.factors.filter(f=>f.id!==factorDraft.active);factorDraft.selected=factorDraft.selected.filter(id=>id!==factorDraft.active);factorDraft.active=factorDraft.factors[0].id;paintFactors();loadFactorDraft();};
   $('viewerGroupSearch').oninput=paintSubjects;
   $('viewerAddGroup').onclick=()=>{const id='g'+draft.nextGroup++;draft.groups.push({id,name:'Gruppo '+(draft.nextGroup-1)});paintNames();paintSubjects();};
   document.addEventListener('metrics-invalidated',event=>{if(event.detail?.dataset)records=event.detail.dataset.recordings;});
@@ -77,18 +87,21 @@
     if(target?.anchor===anchor&&isOpen()){closeMenu(true);return;}
     closeMenu();
     const id=anchor.dataset.editSubjectGroup,record=records.find(item=>item.id===id);if(!record)return;
-    const state=root.MetricsGroups.snapshot(),current=new Map(state.assignments).get(id)||state.groups[0].id;
-    title.textContent='Gruppo di '+record.subject;error.textContent='';
-    choices.replaceChildren(...state.groups.map(group=>{
-      const button=node('button',(group.id===current?'✓ ':'')+group.name);
-      button.dataset.groupValue=group.id;button.setAttribute('role','menuitemradio');button.setAttribute('aria-checked',String(group.id===current));
-      button.onclick=()=>{
-        if(group.id===current){closeMenu(true);return;}
-        const latest=root.MetricsGroups.snapshot(),assignments=new Map(latest.assignments);
-        assignments.set(id,group.id);latest.assignments=[...assignments];
-        try{root.MetricsGroups.apply(latest);closeMenu();restoreFocus(id);}catch(e){error.textContent=e.message;}
-      };
-      return button;
+    const state=root.MetricsFactors.snapshot();
+    title.textContent='Fattori di '+record.subject;error.textContent='';
+    choices.replaceChildren(...state.factors.flatMap(factor=>{
+      const current=new Map(factor.assignments).get(id)||factor.groups[0].id;
+      const heading=node('strong',factor.name);heading.className='subject-factor-heading';
+      return [heading,...factor.groups.map(group=>{
+        const button=node('button',(group.id===current?'✓ ':'')+group.name);
+        button.dataset.groupValue=group.id;button.dataset.factorId=factor.id;
+        button.setAttribute('role','menuitemradio');button.setAttribute('aria-checked',String(group.id===current));
+        button.onclick=()=>{
+          const latest=root.MetricsFactors.snapshot(),field=latest.factors.find(f=>f.id===factor.id),assigned=new Map(field.assignments);
+          assigned.set(id,group.id);field.assignments=[...assigned];
+          try{root.MetricsFactors.apply(latest);closeMenu();restoreFocus(id);}catch(e){error.textContent=e.message;}
+        };return button;
+      })];
     }));
     target={id,anchor};anchor.setAttribute('aria-expanded','true');menu.showPopover();position();
     choices.querySelector('[aria-checked="true"]')?.focus({preventScroll:true});
@@ -103,7 +116,7 @@
   menu.addEventListener('keydown',event=>{
     if(event.key==='Escape'){event.preventDefault();closeMenu(true);return;}
     if(!['ArrowUp','ArrowDown','Home','End'].includes(event.key))return;
-    event.preventDefault();const buttons=[...choices.children],index=buttons.indexOf(document.activeElement);
+    event.preventDefault();const buttons=[...choices.querySelectorAll('button')],index=buttons.indexOf(document.activeElement);
     const next=event.key==='Home'?0:event.key==='End'?buttons.length-1:(index+(event.key==='ArrowDown'?1:buttons.length-1))%buttons.length;
     buttons[next]?.focus();
   });

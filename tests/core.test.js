@@ -96,3 +96,38 @@ test('normalization cache reuses all epochs across view changes and invalidates 
   assert.notEqual(cache([...records],'AWI',{...o,norm:'percent'}),changed);
   assert.match(cache(records,'AWI',{...o,baseline:'missing'}).get('a').get('task').error,/Baseline assente/);
 });
+
+test('each stimulus uses its assigned baseline and cache follows assignment changes',()=>{
+ const records=[{id:'s',epochs:[
+  {id:'baseA',metrics:{M:{time:[0,1,2],values:[10,10,10]}}},
+  {id:'baseB',metrics:{M:{time:[0,1,2],values:[100,100,100]}}},
+  {id:'A',metrics:{M:{time:[0,1,2],values:[20,20,20]}}},
+  {id:'B',metrics:{M:{time:[0,1,2],values:[120,120,120]}}}
+ ]}];
+ const cache=C.createNormalizationCache(),opts={norm:'percent',baseline:'baseA',baselines:{B:'baseB'}};
+ const first=cache(records,'M',opts);
+ assert.equal(first.get('s').get('A').series.values[0],100);
+ assert.equal(first.get('s').get('B').series.values[0],20);
+ assert.equal(cache(records,'M',opts),first);
+ assert.equal(cache(records,'M',{...opts,baselines:{}}).get('s').get('B').series.values[0],1100);
+ const missing=cache(records,'M',{...opts,baselines:{B:'absent'}});
+ assert.equal(missing.get('s').get('A').series.values[0],100);
+ assert.ok(missing.get('s').get('B').error);
+});
+
+test('group baseline resolution is per subject and cache follows group baseline changes',()=>{
+ const recordings=['s1','s2'].map(id=>({id,epochs:[
+  {id:'b1',metrics:{M:{time:[0,1,2],values:[10,10,10]}}},
+  {id:'b2',metrics:{M:{time:[0,1,2],values:[100,100,100]}}},
+  {id:'A',metrics:{M:{time:[0,1,2],values:[20,20,20]}}}
+ ]}));
+ const cache=C.createNormalizationCache(),options={norm:'percent',baseline:'b1',subjectBaselines:{s2:'b2'}};
+ const grouped=cache(recordings,'M',options);
+ assert.equal(grouped.get('s1').get('A').series.values[0],100);
+ assert.equal(grouped.get('s2').get('A').series.values[0],-80);
+ assert.equal(cache(recordings,'M',options),grouped);
+ assert.equal(cache(recordings,'M',{...options,subjectBaselines:{}}).get('s2').get('A').series.values[0],100);
+ const missing=cache(recordings,'M',{...options,subjectBaselines:{s2:'missing'}});
+ assert.ok(missing.get('s2').get('A').error);
+ assert.equal(missing.get('s1').get('A').series.values[0],100);
+});

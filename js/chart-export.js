@@ -36,7 +36,13 @@
       for(const property of styles)copies[index].style.setProperty(property,computed.getPropertyValue(property));
       for(const attribute of ['tabindex','role','aria-pressed','aria-expanded'])copies[index].removeAttribute(attribute);
     });
-    clone.querySelectorAll('.chart-panner,.chart-axis-hit,.chart-zoom-selection').forEach(element=>element.remove());
+    clone.querySelectorAll('.chart-panner,.chart-axis-hit,.chart-zoom-selection,[data-excluded-preview]').forEach(element=>element.remove());
+    if(svg.querySelector('[data-excluded-preview]')) {
+      for(const element of clone.querySelectorAll('.is-dimmed')) {
+        element.classList.remove('is-dimmed');
+        element.style.opacity='1';
+      }
+    }
     for(const circle of clone.querySelectorAll('.preview-badge circle')) { circle.style.stroke='#fff';circle.style.strokeWidth='2'; }
     const view=svg.viewBox.baseVal,height=Number(svg.dataset.exportHeight)||view.height;
     clone.setAttribute('xmlns',ns);clone.setAttribute('viewBox',[view.x,view.y,view.width,height].join(' '));

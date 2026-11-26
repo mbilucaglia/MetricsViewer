@@ -4,6 +4,8 @@
   let dataset=null,selected=new Set(),mode='series',exportRows=[],generation=0;
   let viewExportRows=[],viewSummaries=[];
   let importedFiles = [];
+  let projectName = "";
+  let baselines = {},groupBaselines = {};
   let summaryEpochs=new Set(),knownEpochs=new Set(),revealIndividualTraces=null,restoreIndividualTraces=null,forcedIndividuals=false;
   const node=(tag,text,cls)=>{const n=document.createElement(tag);if(tag==='button')n.type='button';if(tag==='th')n.setAttribute('scope','col');if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
   const fmt=x=>C.finite(x)?Number(x.toPrecision(6)).toString():'—';
@@ -41,6 +43,7 @@
       .filter(recording => !existing.has(recording.id) || selected.has(recording.id))
       .map(recording => recording.id));
     document.dispatchEvent(new Event('metrics-sources-changed'));
+    projectName = "";
     importedFiles = sources;
     dataset = next;
   }
@@ -104,7 +107,7 @@
     const scroller = $('subjectList'), scrollTop = scroller.scrollTop;
     const sharedGroups=$('groupAverages').checked?window.MetricsGroups?.snapshot():null;
     const groupAssignments=new Map(sharedGroups?.assignments);
-    $('subjectListHeading').hidden = mode !== 'summary' || !available.length;
+    $('subjectListHeading').hidden = !available.length;
     const rows = available.map(({record, epochs}) => {
       const row = node('div', undefined, 'subject-row'), label = node('label');
       row.dataset.recordingId = record.id;
@@ -112,8 +115,11 @@
       row.dataset.epochs = JSON.stringify(epochs);
       const check = node('input');
       check.type = 'checkbox';
-      check.checked = selected.has(record.id);
-      check.setAttribute('aria-label', 'Seleziona ' + record.subject);
+      const excludedCell = mode === 'series' && window.MetricsOutlierCells?.isExcluded(record.id, $('epoch').value, $('metric').value, mode);
+      check.disabled = Boolean(excludedCell);
+      check.checked = selected.has(record.id) && !excludedCell;
+      check.setAttribute('aria-label', excludedCell ? record.subject + ' · Cella esclusa come outlier' : 'Seleziona ' + record.subject);
+      if (excludedCell) check.title = 'Cella esclusa come outlier. Usa il badge dello stimolo per reincluderla.';
       check.onchange = () => {
         if (check.checked) selected.add(record.id);
         else selected.delete(record.id);
@@ -143,8 +149,10 @@
       return row;
     });
     $('subjects').replaceChildren(...rows);
+    document.dispatchEvent(new CustomEvent('metrics-subject-list-rendered',{detail:null}));
     scroller.scrollTop = scrollTop;
-    $('counts').textContent = available.filter(item => selected.has(item.record.id)).length +
+    $('counts').textContent = available.filter(item => selected.has(item.record.id) &&
+      !(mode === 'series' && window.MetricsOutlierCells?.isExcluded(item.record.id, $('epoch').value, $('metric').value, mode))).length +
       ' selezionati su ' + available.length + ' con dati';
   }
 
@@ -158,9 +166,11 @@
     $('clear').hidden = !importedFiles.length;
     $('openVideoAssignments').hidden = !hasData;
     $('openImportedFiles').hidden = !importedFiles.length;
-    $('openImportedFiles').textContent = 'File caricati (' + importedFiles.length + ')';
+    $('importedFilesLabel').textContent = 'File caricati (' + importedFiles.length + ')';
     $('fileLabel').textContent = hasData ? 'Aggiungi file' : 'Scegli file';
-    $('status').textContent=dataset?`${dataset.recordings.length} soggetti · ${allMetrics().length} metriche · ${allEpochs().length} epoche. I nuovi file vengono aggiunti al dataset.`:'Nessun file caricato.';
+    const sourceName = importedFiles.length === 1 ? importedFiles[0].name : importedFiles.length + ' file caricati';
+    $('datasetName').textContent = hasData ? projectName || (sourceName === 'Esempio integrato · metrics_demo_2_stimoli.json' ? 'Esempio sintetico' : sourceName) : '';
+    $('status').textContent = hasData ? dataset.recordings.length + ' soggetti · ' + allMetrics().length + ' metriche' : 'Nessun file caricato.';
     return render();
   }
   async function load(files){
@@ -199,15 +209,43 @@
     }catch(e){if(ticket===generation)$('errors').textContent=e.message;}
     finally{job.end();}
   }
+  function baselineGroupContext(){
+    const state=window.MetricsGroups?.snapshot(),factor=window.MetricsFactors?.snapshot();
+    if(!dataset||!state||!$('groupAverages').checked)return null;
+    const assignments=new Map(state.assignments),epoch=$('epoch').value,metric=$('metric').value;
+    const usable=dataset.recordings.filter(record=>selected.has(record.id)&&
+      record.epochs.find(item=>item.id===epoch)?.metrics[metric]?.values.some(C.finite));
+    const groups=state.groups.filter(group=>usable.some(record=>(assignments.get(record.id)||state.groups[0].id)===group.id));
+    return {id:factor?.active??'factor-group',name:factor?.factors.find(f=>f.id===factor.active)?.name??'Gruppo',epoch,groups,assignments,defaultGroup:state.groups[0].id};
+  }
+  function groupBaselineOptions(){
+    const scope=baselineGroupContext();
+    if(mode!=='series'||!scope||scope.groups.length<2)return {};
+    const rules=groupBaselines[scope.id]?.[scope.epoch]??{};
+    const subjectBaselines=Object.fromEntries(dataset.recordings.flatMap(record=>{
+      const group=scope.assignments.get(record.id)||scope.defaultGroup;
+      return Object.hasOwn(rules,group)?[[record.id,rules[group]]]:[];
+    }));
+    return Object.keys(subjectBaselines).length?{subjectBaselines,baselineGroups:{
+      factor:scope.id,name:scope.name,epoch:scope.epoch,
+      groups:scope.groups.map(group=>({id:group.id,name:group.name,baseline:rules[group.id]??$('baseline').value}))
+    }}:{};
+  }
+  function syncBaselineControl(){
+    const multiple=mode==='series'&&(baselineGroupContext()?.groups.length??0)>1;
+    $('openBaselineMap').textContent=mode==='series'?'Multibaseline…':'Baseline per stimolo…';
+    $('openBaselineMap').hidden=mode==='series'&&!multiple;
+  }
   function config(values=temporal){
-    const o={norm:$('normalization').value,baseline:$('baseline').value,baseFrom:number(values,'baseFrom',-Infinity),baseTo:number(values,'baseTo',Infinity),from:number(values,'from',-Infinity),to:number(values,'to',Infinity),maxGap:number(values,'gap',null),step:number(values,'step',null),scaled:values.madScale==='scaled'};
+    const o={norm:$('normalization').value,baseline:$('baseline').value,...(mode==='summary'&&Object.keys(baselines).length?{baselines:{...baselines}}:{}),...groupBaselineOptions(),baseFrom:number(values,'baseFrom',-Infinity),baseTo:number(values,'baseTo',Infinity),from:number(values,'from',-Infinity),to:number(values,'to',Infinity),maxGap:number(values,'gap',null),step:number(values,'step',null),scaled:values.madScale==='scaled'};
     if(o.from>o.to||o.baseFrom>o.baseTo)throw new Error('L’inizio dell’intervallo deve precedere la fine.');
     if(o.step!==null&&o.step<=0||o.maxGap!==null&&o.maxGap<=0)throw new Error('Passo griglia e lacuna massima devono essere positivi.');return o;
   }
   const normalizedDataset=C.createNormalizationCache();
-  function prepared(records,epoch,metric,o,warnings){
+  function prepared(records,epoch,metric,o,warnings,includeOutliers=false){
     const normalized=normalizedDataset(dataset.recordings,metric,o);
     return records.flatMap(r=>{
+      if(!includeOutliers&&window.MetricsOutlierCells?.isExcluded(r.id,epoch,metric,mode))return [];
       const recordingEpoch = r.epochs.find(item => item.id === epoch);
       if (!recordingEpoch) return [];
       const s = recordingEpoch.metrics[metric];
@@ -217,20 +255,25 @@
     });
   }
   const chart = createMetricsChart({
-    C, $, node, fmt, getMode: () => mode, onSummaryCsv: exportSummaryCsv, onZoom: () => setVisualIsolation(visualIsolationIds, visualIsolationPair)
+    C, $, node, fmt, getMode: () => mode, onSummaryCsv: exportSummaryCsv, onZoom: () => setVisualIsolation(visualIsolationIds, visualIsolationPair, visualPreviewPairs)
   });
   const { plot, markMoments } = chart;
   let redrawSeriesDisplay = null;
-  let visualIsolationIds=null, visualIsolationPair=null;
-  function setVisualIsolation(ids, pair = null){
+  let visualIsolationIds=null, visualIsolationPair=null, visualPreviewPairs=[], buildOutlierPreview=null;
+  function setVisualIsolation(ids, pair = null, previewPairs = []){
     visualIsolationIds=ids;
+    visualPreviewPairs=previewPairs;
+    if (!previewPairs.length) chart.previewExcluded([], '');
     visualIsolationPair=ids?.length ? pair : null;
     if(ids?.length && mode==='series' && !$('individuals').checked){forcedIndividuals=true;$('individuals').checked=true;revealIndividualTraces?.();}
     if(!ids?.length && forcedIndividuals){forcedIndividuals=false;$('individuals').checked=false;restoreIndividualTraces?.();}
+    if (previewPairs.length && buildOutlierPreview) {
+      chart.previewExcluded(buildOutlierPreview(previewPairs), JSON.stringify(previewPairs));
+    }
     const isolated=ids?.length?new Set(ids):null;
     for(const trace of $('chart').querySelectorAll('[data-trace-subject]')){
       const pairOnly = mode === 'summary' && visualIsolationPair;
-      const emphasized=isolated?.has(trace.dataset.traceSubject)||false;
+      const emphasized=isolated?.has(trace.dataset.traceSubject) && (!previewPairs.length || Boolean(pair) || trace.dataset.excludedPreview === 'true') || false;
       trace.classList.toggle('is-dimmed',Boolean(isolated && (pairOnly ? !trace.dataset.traceSubject : !emphasized)));
       trace.classList.toggle('is-isolated',emphasized && !pairOnly);
       trace.classList.toggle('has-selected-pair', Boolean(pairOnly && emphasized));
@@ -249,6 +292,8 @@
     const normalization = $('normalization').value;
     const normalizing = normalization !== 'none' && Boolean(dataset);
     $('baselineEpochControl').hidden = $('baselineSettings').hidden = !normalizing;
+    $('openBaselineMap').disabled = !normalizing;
+    syncBaselineControl();
     for (const id of ['baseline', 'baseFrom', 'baseTo']) $(id).disabled = !normalizing;
     $('madScale').disabled = normalization !== 'zmad';
     const metric=$('metric').value;
@@ -270,12 +315,32 @@
   $('groupAverages').onchange=render;
   function renderNow(){
     viewExportRows=[];viewSummaries=[];
+    const interval = $('activeWindow');
+    interval.hidden = !temporal.from && !temporal.to;
+    interval.textContent = interval.hidden ? '' : 'Intervallo di analisi · ' + (temporal.from || 'inizio') + ' – ' + (temporal.to || 'fine') + ' s';
+    if(dataset){const ids=new Set(allEpochs());baselines=Object.fromEntries(Object.entries(baselines).filter(([epoch,baseline])=>ids.has(epoch)&&ids.has(baseline)));}
+    if(dataset){
+      const ids=new Set(allEpochs()),factors=window.MetricsFactors?.snapshot().factors??[];
+      groupBaselines=Object.fromEntries(Object.entries(groupBaselines).flatMap(([id,epochs])=>{
+        const factor=factors.find(f=>f.id===id);if(!factor)return [];
+        return [[id,Object.fromEntries(Object.entries(epochs).filter(([epoch])=>ids.has(epoch)).map(([epoch,rules])=>
+          [epoch,Object.fromEntries(Object.entries(rules).filter(([group,source])=>factor.groups.some(g=>g.id===group)&&ids.has(source)))]))]];
+      }));
+    }
     chart.reset();
     redrawSeriesDisplay = null;
-    const epochDurations={};
-    for(const recording of dataset?.recordings??[])for(const epoch of recording.epochs)for(const metric of Object.values(epoch.metrics))
-      epochDurations[epoch.id]=Math.max(epochDurations[epoch.id]||0,metric.time.at(-1)||0);
-    window.MetricsVideo?.setContext(dataset?allEpochs():[],$('epoch').value,mode,epochDurations);
+    buildOutlierPreview = null;
+    const epochDurations={},tracks=[];
+    for(const [index,recording] of (dataset?.recordings??[]).entries())for(const epoch of recording.epochs){
+      for(const metric of Object.values(epoch.metrics))
+        epochDurations[epoch.id]=Math.max(epochDurations[epoch.id]||0,metric.time.at(-1)||0);
+      const et=epoch.eye_tracking;
+      if(!et)continue;
+      epochDurations[epoch.id]=Math.max(epochDurations[epoch.id]||0,(et.time.at(-1)??0)-(et.video_start_s??0));
+      if(epoch.id===$('epoch').value && selected.has(recording.id))
+        tracks.push({id:recording.id,name:recording.subject,et,color:palette[index]??`hsl(${Math.round(index*137.508)%360} 62% 44%)`});
+    }
+    window.MetricsVideo?.setContext(dataset?allEpochs():[],$('epoch').value,mode,epochDurations,tracks);
     document.dispatchEvent(new CustomEvent('metrics-invalidated', { detail: { mode, dataset, selectedIds: [...selected] } }));
     if(forcedIndividuals)$('individuals').checked=false;
     let analysisInput=null;revealIndividualTraces=null;restoreIndividualTraces=null;forcedIndividuals=false;
@@ -285,13 +350,20 @@
     if (!dataset) refreshSubjectList([]);
     $('chartTitle').textContent = mode === 'series' ? 'Serie temporali' : 'Riepilogo temporale';
     if (!dataset) { $('chart').append(node('p', 'Carica un dataset oppure prova l’esempio.', 'empty-state')); return; }
+    if(!$('metric').value){
+      const epoch=$('epoch').value;
+      refreshSubjectList(dataset.recordings.filter(r=>r.epochs.some(e=>e.id===epoch && e.eye_tracking)).map(record=>({record,epochs:[epoch]})));
+      $('chart').append(node('p','I dati di eye tracking sono disponibili nello stimolo sincronizzato.','empty-state'));return;
+    }
     const warnings=[];
     try{
       const o=config(),metric=$('metric').value,epoch=$('epoch').value,unit=o.norm==='percent'?' [%]':o.norm==='none'?'':` [${o.norm==='zscore'?'z-score':'z-MAD'}]`;
       const activeEpochs = mode === 'series' ? [epoch] : allEpochs().filter(id => summaryEpochs.has(id));
+      window.MetricsOutlierCells?.evaluate({dataset,epochs:activeEpochs,metric,mode,options:o,
+        aggregation:$('aggregation').value,method:$(mode==='series'?'outlierSeries':'outlierSummary').value,prepared});
       const availableById = new Map();
       for (const id of activeEpochs) {
-        for (const item of prepared(dataset.recordings, id, metric, o, [])) {
+        for (const item of prepared(dataset.recordings, id, metric, o, [],true)) {
           const value = C.aggregate(item.series, mode === 'summary' ? $('aggregation').value : 'mean', o.from, o.to, C.gapLimit(item.series, o.maxGap)).value;
           if (!C.finite(value)) continue;
           if (!availableById.has(item.r.id)) availableById.set(item.r.id, {record: item.r, epochs: []});
@@ -299,7 +371,9 @@
         }
       }
       const available = dataset.recordings.flatMap(record => availableById.has(record.id) ? [availableById.get(record.id)] : []);
-      refreshSubjectList(available);
+      const gazeOnly=mode==='series'?dataset.recordings.filter(r=>!availableById.has(r.id) &&
+        r.epochs.some(e=>e.id===epoch && e.eye_tracking)).map(record=>({record,epochs:[epoch]})):[];
+      refreshSubjectList([...available,...gazeOnly]);
       records = available.map(item => item.record).filter(record => selected.has(record.id));
       $('chartTitle').textContent=metric + unit + ' · ' + (mode === 'series' ? epoch : 'riepilogo temporale');
       if (!records.length) {
@@ -307,15 +381,20 @@
         $('chart').append(node('p', message, 'empty-state'));
         return;
       }
-      const groups=displayGroups(records);
+      const groups=displayGroups(records.filter(record=>availableById.get(record.id).epochs.some(epoch=>!window.MetricsOutlierCells?.isExcluded(record.id,epoch,metric,mode))));
       const color=r=>$('groupAverages').checked?groups.find(group=>group.members.includes(r.id))?.color:palette[dataset.recordings.indexOf(r)%palette.length];
-      const provenance={metric,normalization:o.norm,baseline:o.norm==='none'?'':o.baseline,baseline_from:Number.isFinite(o.baseFrom)?o.baseFrom:'',baseline_to:Number.isFinite(o.baseTo)?o.baseTo:'',mad_scale:o.scaled?1.4826:1,analysis_from:Number.isFinite(o.from)?o.from:'',analysis_to:Number.isFinite(o.to)?o.to:''};
+      const provenance={metric,normalization:o.norm,baseline:o.norm==='none'?'':(o.baselines?.[epoch]??o.baseline),baseline_assignments:JSON.stringify(o.baselines??{}),baseline_by_subject:JSON.stringify(o.subjectBaselines??{}),baseline_by_group:JSON.stringify(o.baselineGroups??{}),baseline_from:Number.isFinite(o.baseFrom)?o.baseFrom:'',baseline_to:Number.isFinite(o.baseTo)?o.baseTo:'',mad_scale:o.scaled?1.4826:1,analysis_from:Number.isFinite(o.from)?o.from:'',analysis_to:Number.isFinite(o.to)?o.to:''};
       if(mode==='series'){
-        const items=prepared(records,epoch,metric,o,warnings);if(!items.length)throw new Error('Nessuna serie utilizzabile con queste impostazioni.');
+        const items=prepared(records,epoch,metric,o,warnings);
         const alignmentOptions = {
           range: temporal.range, step: o.step, from: o.from, to: o.to,
           method: temporal.interpolation, maxGap: o.maxGap
         };
+        if(!items.length){
+          analysisInput={items:[],alignment:{time:[],values:[],summary:[],step:o.step},alignmentOptions};
+          plot([]);
+          $('chart').replaceChildren(node('p','Nessuna cella inclusa: ripristina una cella dalla lista Soggetti.','empty-state'));
+        }else{
         const aligned = C.align(items.map(x => x.series), alignmentOptions);
         analysisInput = { items, alignment: aligned, alignmentOptions };
         const individual = items.map(({ r }, i) => ({
@@ -343,18 +422,47 @@
             return group.name+': '+fmt(cell.mean)+' · IC 95%: '+fmt(cell.ci===null?null:cell.mean-cell.ci)+'–'+fmt(cell.ci===null?null:cell.mean+cell.ci);
           }).join('\n');
         }
-        plot(visibleTraces(), { hover });
+        const temporalSamples = groups.map(group => {
+          const values=items.filter(item=>group.members.includes(item.r.id)).map(item=>
+            C.aggregate(item.series,'mean',o.from,o.to,C.gapLimit(item.series,o.maxGap)).value).filter(C.finite);
+          return {group,mean:C.mean(values),ci:MetricsAnalysis.ci95(values)};
+        });
+        const labelNumber=value=>C.finite(value)?value.toLocaleString('it-IT',{maximumFractionDigits:3}):'—';
+        const sampleLabel=temporalSamples.map(({group,mean,ci})=>
+          'Media temporale · '+(groups.length>1?group.name+': ':'')+labelNumber(mean)+
+          ' (IC 95%: '+labelNumber(C.finite(ci)?mean-ci:null)+'; '+labelNumber(C.finite(ci)?mean+ci:null)+')');
+        plot(visibleTraces(), { hover, sampleTitle:epoch, sampleLabel });
         redrawSeriesDisplay = () => {
           chart.redrawSeries(visibleTraces());
-          setVisualIsolation(visualIsolationIds, visualIsolationPair);
+          setVisualIsolation(visualIsolationIds, visualIsolationPair, visualPreviewPairs);
         };
         restoreIndividualTraces = revealIndividualTraces = () => chart.redrawSeries(visibleTraces());
         exportRows=aligned.summary.map((s,i)=>({...provenance,epoch,time:s.time,mean:s.mean,sd:s.sd,ci95_lower:intervals[i] === null ? null : s.mean - intervals[i],ci95_upper:intervals[i] === null ? null : s.mean + intervals[i],n:s.n,grid_step:aligned.step,range:alignmentOptions.range,interpolation:alignmentOptions.method,max_gap:o.maxGap??'auto:3*native_median_step',downsample_filter:'boxcar',...Object.fromEntries(items.map((x,j)=>[`subject:${x.r.subject}`,aligned.values[j][i]]))}));
+        }
       }else{
         const epochs=allEpochs().filter(e=>summaryEpochs.has(e)),method=$('aggregation').value,rows=[],stats=[];
         if(!epochs.length)throw new Error('Seleziona almeno un’epoca da confrontare.');
-        epochs.forEach(e=>{const items=prepared(records,e,metric,o,warnings);const values=[];for(const x of items){const a=C.aggregate(x.series,method,o.from,o.to,C.gapLimit(x.series,o.maxGap));if(a.value===null)warnings.push(`${x.r.subject} · ${e}: nessun riepilogo calcolabile nell’intervallo.`);else values.push(a.value);rows.push({...provenance,epoch:e,subject:x.r.subject,aggregation:method,value:a.value,n_samples:a.n,valid_duration_s:a.duration,baseline_n:x.stats?.n??'',baseline_center:x.stats?.center??'',baseline_scale:x.stats?.scale??'',max_gap:o.maxGap??'auto:3*native_median_step'});}stats.push({epoch:e,mean:C.mean(values),sd:C.sd(values),ci:MetricsAnalysis.ci95(values),n:values.length});});
-        analysisInput={rows,epochs};
+        const events = [];
+        for (const e of epochs) {
+          const values = [];
+          for (const x of prepared(records,e,metric,o,warnings)) {
+            const a = C.aggregate(x.series,method,o.from,o.to,C.gapLimit(x.series,o.maxGap));
+            if (a.value===null) warnings.push(x.r.subject+' · '+e+': nessun riepilogo calcolabile nell’intervallo.');
+            else {
+              values.push(a.value);
+              if (method==='min' || method==='max') {
+                const i=x.series.time.findIndex((t,k)=>t>=o.from && t<=o.to && x.series.values[k]===a.value);
+                if (i>=0) events.push({epoch:e,subject:x.r.subject,method,t:x.series.time[i],value:a.value});
+              }
+            }
+            rows.push({...provenance,baseline:o.norm==='none'?'':(baselines[e]??o.baseline),epoch:e,
+              subject:x.r.subject,aggregation:method,value:a.value,n_samples:a.n,valid_duration_s:a.duration,
+              baseline_n:x.stats?.n??'',baseline_center:x.stats?.center??'',baseline_scale:x.stats?.scale??'',
+              max_gap:o.maxGap??'auto:3*native_median_step'});
+          }
+          stats.push({epoch:e,mean:C.mean(values),sd:C.sd(values),ci:MetricsAnalysis.ci95(values),n:values.length});
+        }
+        analysisInput={rows,epochs,events};
         viewSummaries=MetricsViewSummary.summary(epochs,rows,records,groups);
         viewExportRows=MetricsViewSummary.csvRows(viewSummaries,'Stimolo');
         const traces=records.map(r=>({
@@ -367,9 +475,32 @@
           bandLabel:'IC 95%',color:group.color,bold:true,x:epochs.map((_,i)=>i),
           y:group.summary.map(sample=>sample.mean),band:group.summary.map(sample=>sample.ci),n:group.summary.map(sample=>sample.n)
         })));
-        plot(traces,{categories:epochs,xLabel:'Epoca / stimolo',bars:true});
-        exportRows=[...rows.map(r=>({row_type:'subject',...r,group_mean:null,group_sd:null,group_ci95_lower:null,group_ci95_upper:null,group_n:null})),...stats.map(s=>({row_type:'group',...provenance,epoch:s.epoch,subject:'',aggregation:method,value:null,n_samples:null,valid_duration_s:null,baseline_n:'',baseline_center:'',baseline_scale:'',max_gap:o.maxGap??'auto:3*native_median_step',group_mean:s.mean,group_sd:s.sd,group_ci95_lower:C.finite(s.ci)?s.mean-s.ci:null,group_ci95_upper:C.finite(s.ci)?s.mean+s.ci:null,group_n:s.n}))];
+        const labelNumber=value=>C.finite(value)?value.toLocaleString('it-IT',{maximumFractionDigits:3}):'—';
+        const categorySummaries=epochs.map((epoch,i)=>viewSummaries.map(group=>{
+          const sample=group.summary[i];
+          return (groups.length>1?group.name+': ':'')+labelNumber(sample.mean)+' (IC 95%: '+
+            labelNumber(C.finite(sample.ci)?sample.mean-sample.ci:null)+'; '+labelNumber(C.finite(sample.ci)?sample.mean+sample.ci:null)+')';
+        }));
+        plot(traces,{categories:epochs,categorySummaries,xLabel:'Epoca / stimolo',bars:true});
+        exportRows=[...rows.map(r=>({row_type:'subject',...r,group_mean:null,group_sd:null,group_ci95_lower:null,group_ci95_upper:null,group_n:null})),...stats.map(s=>({row_type:'group',...provenance,baseline:o.norm==='none'?'':(baselines[s.epoch]??o.baseline),epoch:s.epoch,subject:'',aggregation:method,value:null,n_samples:null,valid_duration_s:null,baseline_n:'',baseline_center:'',baseline_scale:'',max_gap:o.maxGap??'auto:3*native_median_step',group_mean:s.mean,group_sd:s.sd,group_ci95_lower:C.finite(s.ci)?s.mean-s.ci:null,group_ci95_upper:C.finite(s.ci)?s.mean+s.ci:null,group_n:s.n}))];
       }
+      buildOutlierPreview = pairs => {
+        const previewRecords = records.filter(record => pairs.some(pair => pair.id === record.id));
+        return previewRecords.map(record => {
+          const epochs = mode === 'series' ? [epoch] : analysisInput.epochs;
+          const series = epochs.map(e => pairs.some(pair => pair.id === record.id && pair.epoch === e)
+            ? prepared([record],e,metric,o,[],true)[0]?.series : null);
+          if (mode === 'summary') return {
+            name:record.subject + ' · Outlier (anteprima)',subjectId:record.id,swarm:true,
+            excludedPreview:true,color:'#b87500',x:epochs.map((_,i)=>i),
+            y:series.map(value=>value ? C.aggregate(value,$('aggregation').value,o.from,o.to,C.gapLimit(value,o.maxGap)).value : null),
+            ...($('groupAverages').checked?{groupIndex:Math.max(0,groups.findIndex(group=>group.members.includes(record.id))),groupCount:Math.max(1,groups.length)}:{})
+          };
+          const raw=series[0], aligned=raw ? C.align([raw],analysisInput.alignmentOptions) : null;
+          return {name:record.subject+' · Outlier (anteprima)',subjectId:record.id,epoch,
+            excludedPreview:true,color:'#b87500',x:aligned?.time??[],y:aligned?.values[0]??[]};
+        });
+      };
       $('export').disabled=!exportRows.length;
       document.dispatchEvent(new CustomEvent('metrics-ready',{detail:{mode,dataset,records,selectedRecords:dataset.recordings.filter(record=>selected.has(record.id)),metric,epoch,o,analysisInput,exportRows,viewSummaries,prepared,plot,render,markMoments,setVisualIsolation}}));
     }catch(e){refreshSubjectList([]);setAnalysisError(e.message);}
@@ -378,10 +509,10 @@
   function demo(){
     try{
       const next=C.validate(globalThis.MetricsDemo.createDataset());
-      const videos=Object.entries(next.demo_info.videos).map(([epoch,item])=>({epoch,name:item.file,url:new URL(item.file,document.baseURI).href,demoFile:item.file}));
+      const videos=Object.entries(next.demo_info.videos).map(([epoch,item])=>({epoch,name:item.file,url:new URL(item.file,document.baseURI).href,demoFile:item.file,aois:item.aois?JSON.parse(JSON.stringify(item.aois)):undefined}));
       document.dispatchEvent(new Event('metrics-dataset-replaced'));
       chart.clearZoom();
-      generation++;$('errors').textContent='';importedFiles=[{name:'Esempio integrato · metrics_demo_2_stimoli.json',data:next}];dataset=next;selected=new Set(next.recordings.map(r=>r.id));mode='series';
+      generation++;projectName='';$('errors').textContent='';importedFiles=[{name:'Esempio integrato · metrics_demo_2_stimoli.json',data:next}];dataset=next;selected=new Set(next.recordings.map(r=>r.id));mode='series';
       summaryEpochs.clear();knownEpochs.clear();
       for(const id of ['from','to','baseFrom','baseTo','step','gap'])$(id).value='';
       $('normalization').value='none';$('range').value='intersection';$('interpolation').value='linear';
@@ -392,16 +523,44 @@
       options('baseline',allEpochs());$('baseline').value='baseline';
       window.MetricsVideo.replaceAssignments(videos);
       const rendered=refresh();$('viewTab').click();
-      $('status').textContent='Esempio sintetico: 35 soggetti · 10 metriche (2 a 60 Hz) · 2 stimoli + baseline di 10 s · video già associati.';
       return rendered;
     }catch(error){$('errors').textContent=`Impossibile caricare l’esempio: ${error.message}`;}
   }
+  let baselineDraft=null,baselineScope=null;
+  document.addEventListener('metrics-dataset-replaced',()=>{baselines={};groupBaselines={};});
+  connectMetricsSettings({
+    trigger:$('openBaselineMap'),dialog:$('baselineMapDialog'),
+    begin:()=>{
+      baselineScope=mode==='series'?baselineGroupContext():null;
+      baselineDraft={...(baselineScope?groupBaselines[baselineScope.id]?.[baselineScope.epoch]??{}:baselines)};
+      $('baselineMapTitle').textContent=baselineScope?'Multibaseline · '+baselineScope.epoch:'Baseline per stimolo';
+      $('baselineMapNote').textContent=baselineScope
+        ? 'Assegna una baseline ai gruppi del fattore '+baselineScope.name+'. Ogni soggetto usa i propri dati di baseline. Senza associazione si usa la baseline predefinita.'
+        : 'Ogni stimolo usa una sola baseline dello stesso soggetto. Gli stimoli senza associazione usano la baseline predefinita.';
+      const targets=baselineScope?baselineScope.groups:allEpochs().map(epoch=>({id:epoch,name:epoch}));
+      $('baselineMapRows').replaceChildren(...targets.map(target=>{
+        const row=node('label',undefined,'baseline-map-row'),name=node('span',target.name),select=node('select');
+        select.setAttribute('aria-label','Baseline '+(baselineScope?'del gruppo ':'di ')+target.name);
+        const fallback=node('option','Predefinita · '+$('baseline').value);fallback.value='';select.append(fallback);
+        for(const source of allEpochs()){const option=node('option',source);option.value=source;select.append(option);}
+        select.value=baselineDraft[target.id]??'';
+        select.onchange=()=>{if(select.value)baselineDraft[target.id]=select.value;else delete baselineDraft[target.id];};
+        row.append(name,select);return row;
+      }));
+    },
+    accept:()=>{
+      if(baselineScope)groupBaselines={...groupBaselines,[baselineScope.id]:{...(groupBaselines[baselineScope.id]??{}),[baselineScope.epoch]:baselineDraft}};
+      else baselines=baselineDraft;
+      return true;
+    },
+    discard:()=>{baselineDraft=baselineScope=null;},applied:()=>{baselineDraft=baselineScope=null;render();}
+  });
   const viewFields = ['metric','epoch','baseline','normalization','aggregation','momentsCriterion','momentsCount'];
-  const layoutProperties = ['--sidebar-width','--workspace-height','--workspace-video-height'];
+  const layoutProperties = ['--sidebar-width','--workspace-height','--workspace-video-height','--workspace-chart-height'];
   function captureProject(media) {
     const style = document.querySelector('.metrics-layout').style;
     return {
-      sources:importedFiles, ids:dataset.recordings.map(r => [r.subject,r.id]),
+      baselines:{...baselines},groupBaselines:JSON.parse(JSON.stringify(groupBaselines)), sources:importedFiles, ids:dataset.recordings.map(r => [r.subject,r.id]),
       selected:[...selected], epochs:[...summaryEpochs], mode, temporal,
       values:Object.fromEntries(viewFields.map(id => [id,$(id).value])),
       individuals:$('individuals').checked && !forcedIndividuals, average:$('average').checked, groupAverages:$('groupAverages').checked,
@@ -426,11 +585,21 @@
       Array.isArray(s.epochs) && s.epochs.every(id => epochs.has(id)) && ['series','summary'].includes(s.mode));
     valid(viewFields.every(id => typeof s.values[id] === 'string') && temporalIds.every(id => typeof s.temporal[id] === 'string'));
     valid(epochs.has(s.values.epoch) && epochs.has(s.values.baseline) &&
-      next.recordings.some(r => r.epochs.some(e => Object.hasOwn(e.metrics,s.values.metric))));
+      (next.recordings.some(r => r.epochs.some(e => Object.hasOwn(e.metrics,s.values.metric))) ||
+       (s.values.metric==='' && next.recordings.every(r=>r.epochs.every(e=>!Object.keys(e.metrics).length)))));
+    valid(s.baselines===undefined || s.baselines && typeof s.baselines==='object' && !Array.isArray(s.baselines) && Object.entries(s.baselines).every(([epoch,baseline])=>epochs.has(epoch)&&epochs.has(baseline)));
+    const factorDefinitions=s.stats.betweenFactors?.factors??[{id:'factor-group',groups:s.stats.groups}];
+    valid(s.groupBaselines===undefined || s.groupBaselines && typeof s.groupBaselines==='object' && !Array.isArray(s.groupBaselines) &&
+      Object.entries(s.groupBaselines).every(([factor,assignments])=>{
+        const definition=factorDefinitions.find(f=>f.id===factor);
+        return definition&&assignments&&typeof assignments==='object'&&!Array.isArray(assignments)&&
+          Object.entries(assignments).every(([epoch,rules])=>epochs.has(epoch)&&rules&&typeof rules==='object'&&!Array.isArray(rules)&&
+            Object.entries(rules).every(([group,source])=>definition.groups.some(g=>g.id===group)&&epochs.has(source)));
+      }));
     config(s.temporal);
     valid(s.groupAverages===undefined||typeof s.groupAverages==='boolean');
     valid(typeof s.individuals === 'boolean' && typeof s.average === 'boolean' && Number.isFinite(s.position) && s.position >= 0);
-    valid(Array.isArray(s.layout) && s.layout.length === layoutProperties.length && s.layout.every(v => v === '' || /^\d+px$/.test(v)));
+    valid(Array.isArray(s.layout) && [3, layoutProperties.length].includes(s.layout.length) && s.layout.every(v => v === '' || /^\d+px$/.test(v)));
     valid(Array.isArray(s.chart.offsets) && s.chart.offsets.every(([key,v]) => typeof key === 'string' && Number.isFinite(v)));
     valid(Array.isArray(s.chart.zoom) && s.chart.zoom.every(([key,z]) => typeof key === 'string' &&
       ['x','y','yDomain'].every(axis => z[axis] === null || Array.isArray(z[axis]) && z[axis].length === 2 &&
@@ -459,12 +628,13 @@
       if (ticket !== generation) return;
       const installMedia = MetricsVideo.prepareProjectMedia(files,s.links);
       document.dispatchEvent(new Event('metrics-dataset-replaced'));
-      dataset=next; importedFiles=s.sources; mode=s.mode; selected=new Set(s.selected);
+      baselines={...(s.baselines??{})};groupBaselines=JSON.parse(JSON.stringify(s.groupBaselines??{}));
+      dataset=next; projectName=file.name; importedFiles=s.sources; mode=s.mode; selected=new Set(s.selected);
       summaryEpochs=new Set(s.epochs); knownEpochs=new Set(allEpochs());
       forcedIndividuals=false; visualIsolationIds=null; visualIsolationPair=null;
       chart.restoreView(s.chart);
       const style = document.querySelector('.metrics-layout').style;
-      layoutProperties.forEach((key,index) => style.setProperty(key,s.layout[index]));
+      layoutProperties.forEach((key,index) => style.setProperty(key,s.layout[index] ?? ''));
       options('metric',allMetrics()); options('epoch',allEpochs()); options('baseline',allEpochs());
       for (const id of viewFields) $(id).value=s.values[id];
       temporal=s.temporal;
@@ -479,7 +649,6 @@
       MetricsVideo.seek(s.position);
       document.dispatchEvent(new Event('metrics-settings-restored'));
       $('errors').textContent='';
-      $('status').textContent=file.name+' · '+$('status').textContent;
     }).catch(error => { if (ticket === generation) $('errors').textContent='Apertura non riuscita: '+error.message; });
   };
   function csvCell(v){let s=v===null||v===undefined?'':String(v);if(typeof v==='string'&&/^[=+@\-\t\r]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"';}
@@ -492,7 +661,9 @@
       return state?.groups.find(group=>group.id===(assigned.get(record?.id)||state.groups[0].id))?.name??'';
     };
     const membership=Object.keys(exportRows[0]??{}).filter(key=>key.startsWith('subject:')).map(key=>key.slice(8)+': '+groupForSubject(key.slice(8))).join('; ');
+    const excludedCells=window.MetricsOutlierCells?.excluded(dataset.recordings,mode==='series'?[$('epoch').value]:[...summaryEpochs],$('metric').value,mode)??[];
     const rows=exportRows.map(row=>({...row,...summaries.get(mode==='series'?row.time:row.epoch),
+      excluded_cells:JSON.stringify(excludedCells),between_factors:JSON.stringify(window.MetricsFactors?.snapshot()??{}),
       ...(row.subject?{group:groupForSubject(row.subject)}:{}),...(mode==='series'&&membership?{group_assignments:membership}:{})}));
     return downloadCsv(rows,'metrics-'+mode+'.csv','Preparazione CSV completo…');
   };
@@ -508,9 +679,23 @@
     }).catch(error=>{$('errors').textContent=error.message;});
   }
 
-  $('files').onchange=e=>{load(e.target.files);e.target.value='';};$('demo').onclick=demo;$('clear').onclick=()=>{document.dispatchEvent(new Event('metrics-dataset-replaced'));chart.clearZoom();generation++;dataset=null;importedFiles=[];selected.clear();$('errors').textContent='';refresh();$('files').focus();};
-  for(const event of ['dragover','dragenter'])$('drop').addEventListener(event,e=>{e.preventDefault();$('drop').classList.add('is-dragging');});$('drop').ondragleave=()=>$('drop').classList.remove('is-dragging');$('drop').ondrop=e=>{e.preventDefault();$('drop').classList.remove('is-dragging');load(e.dataTransfer.files);};
-  $('all').onclick=()=>{selected=new Set((dataset?.recordings||[]).map(r=>r.id));refresh();};$('none').onclick=()=>{selected.clear();refresh();};$('seriesTab').onclick=()=>{mode='series';render();};$('summaryTab').onclick=()=>{mode='summary';render();};
+  $('files').onchange=e=>{load(e.target.files);e.target.value='';};$('demo').onclick=demo;$('clear').onclick=()=>{document.dispatchEvent(new Event('metrics-dataset-replaced'));chart.clearZoom();generation++;projectName='';dataset=null;importedFiles=[];selected.clear();$('errors').textContent='';refresh();$('files').focus();};
+  const dropZone = $('drop');
+  for (const event of ['dragover', 'dragenter']) dropZone.addEventListener(event, e => {
+    if (!e.dataTransfer.types.includes('Files')) return;
+    e.preventDefault();
+    dropZone.classList.add('is-dragging');
+  });
+  dropZone.ondragleave = e => {
+    if (!dropZone.contains(e.relatedTarget)) dropZone.classList.remove('is-dragging');
+  };
+  dropZone.ondrop = e => {
+    dropZone.classList.remove('is-dragging');
+    if (!e.dataTransfer.files.length) return;
+    e.preventDefault();
+    load(e.dataTransfer.files);
+  };
+  $('all').onclick=()=>{selected=new Set((dataset?.recordings||[]).map(r=>r.id));refresh();};$('none').onclick=()=>{selected.clear();refresh();};$('seriesTab').onclick=()=>{if(mode!=='series'){mode='series';render();}};$('summaryTab').onclick=()=>{if(mode!=='summary'){mode='summary';render();}};
   for(const id of ['metric' ,'epoch','normalization','baseline','individuals','average','aggregation'])$(id).onchange=render;
   for(const id of ['individuals','average'])$(id).onchange=()=>{if(mode==='series'&&redrawSeriesDisplay){forcedIndividuals=false;redrawSeriesDisplay();}else render();};
   let temporalChanged = false;

@@ -2,6 +2,10 @@ function dataset = exportMetricsJSON(inputData, outputFile, options)
 %EXPORTMETRICSJSON Export metric structs to Metrics Viewer JSON (schema v1).
 %   With no input, select MAT files and a JSON destination. All loaded subjects
 %   are included without another selection. Progress=false disables waitbars.
+%   TimeReference="auto" uses the MAT epoch_timeline to recognize recording
+%   timestamps for each metric. Without a timeline, times are assumed epoch-relative.
+%   Use "epoch" to preserve times, or "recording" to require epoch_timeline
+%   and subtract its first timestamp for every epoch.
 %   Scalar NaN metrics mark unavailable short epochs and become empty series.
 %   Epochs containing only unavailable metrics are omitted; subjects without
 %   remaining epochs are omitted. If none remain, no output file is written.
@@ -10,6 +14,7 @@ arguments
     outputFile {mustBeTextScalar} = ""
     options.Interactive (1,1) logical = strlength(string(outputFile)) == 0
     options.Progress (1,1) logical = true
+    options.TimeReference (1,1) string {mustBeMember(options.TimeReference, ["auto", "epoch", "recording"])} = "auto"
 end
 
 dataset = [];
@@ -85,7 +90,7 @@ for index = 1:numel(candidates)
             sprintf('Converting structs... (%d/%d)', index, numel(candidates)));
     end
 
-    records{index} = convertStruct(candidates{index});
+    records{index} = convertStruct(candidates{index}, options.TimeReference);
     subjects(index) = records{index}.subject;
 end
 
@@ -178,7 +183,7 @@ end
 end
 
 
-function record = convertStruct(s)
+function record = convertStruct(s, reference)
 subject = textScalar(s.subject, 'subject');
 
 if ~(isstring(s.epoch_id) || iscellstr(s.epoch_id) || ischar(s.epoch_id))
@@ -197,6 +202,13 @@ end
 names = fieldnames(s.metrics);
 if isempty(names) || ~isequal(sort(names), sort(fieldnames(s.metrics_time)))
     error('MetricsViewer:Metrics', '%s: metrics and metrics_time must have the same nonempty fields.', subject);
+end
+
+origins = zeros(numel(names), numel(ids));
+if reference ~= "epoch"
+    for metricIndex = 1:numel(names)
+        origins(metricIndex,:) = timeOrigins(s, names{metricIndex}, numel(ids), reference);
+    end
 end
 
 epochs = cell(1, numel(ids));
@@ -251,6 +263,11 @@ for epochIndex = 1:numel(ids)
                 subject, ids(epochIndex), name);
         end
 
+        times = times - origins(metricIndex,epochIndex);
+        if any(times < 0)
+            error('MetricsViewer:Times', '%s/%s/%s: sample precedes epoch onset.', ...
+                subject, ids(epochIndex), name);
+        end
         hasSamples = true;
         values(~isfinite(values)) = NaN;
         % Preserve JSON array shape also for a valid single-sample metric.
@@ -276,6 +293,58 @@ for name = ["date", "origin"]
 end
 
 record = struct('id', subject, 'subject', subject, 'metadata', metadata, 'epochs', {epochs});
+end
+
+function origins = timeOrigins(s, name, count, reference)
+origins = zeros(1,count);
+if ~isfield(s,'epoch_timeline') || isempty(s.epoch_timeline)
+    if reference == "recording"
+        error('MetricsViewer:TimeReference','Recording times require epoch_timeline.');
+    end
+    return
+end
+timeline = s.epoch_timeline;
+if ~iscell(timeline) || numel(timeline) ~= count
+    error('MetricsViewer:TimeReference','Expected one epoch_timeline vector per epoch.');
+end
+times = s.metrics_time.(name);
+values = s.metrics.(name);
+if ~iscell(times) || numel(times) ~= count || ~iscell(values) || numel(values) ~= count
+    error('MetricsViewer:Dimensions','Expected one time and value vector per epoch.');
+end
+onset = zeros(1,count);
+absolute = false(1,count);
+relative = false(1,count);
+matchesTimeline = false(1,count);
+for k = 1:count
+    t = times{k};
+    if isempty(t) || (isscalar(values{k}) && isnumeric(values{k}) && isnan(values{k}))
+        continue
+    end
+    raw = timeline{k};
+    if ~isnumeric(raw) || ~isreal(raw) || ~isvector(raw) || isempty(raw) || ...
+            ~all(isfinite([raw(1),raw(end)])) || raw(end) < raw(1)
+        error('MetricsViewer:TimeReference','Invalid epoch_timeline for epoch %d.',k);
+    end
+    onset(k) = double(raw(1));
+    if ~isnumeric(t) || ~isreal(t) || ~isvector(t)
+        continue % The conversion loop reports malformed series with subject and metric.
+    end
+    last = double(raw(end));
+    tol = 16 * eps(max(1,abs(last)));
+    absolute(k) = t(1) >= onset(k) && t(end) <= last + tol;
+    relative(k) = t(1) >= 0 && t(end) <= last - onset(k) + tol;
+    matchesTimeline(k) = onset(k) ~= 0 && numel(t) == numel(raw) && ...
+        isequal(t(:),raw(:));
+end
+if reference == "recording"
+    origins = onset;
+else
+    % Use unambiguous epochs of this metric to resolve early overlapping clocks.
+    recordingClock = any(absolute & ~relative | matchesTimeline) && ~any(relative & ~absolute);
+    convert = absolute & (~relative | matchesTimeline | recordingClock);
+    origins(convert) = onset(convert);
+end
 end
 
 function result = textScalar(value, name)

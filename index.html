@@ -8,14 +8,10 @@
   </head>
   <body>
     <a class="skip-link" href="#mainContent">Vai ai contenuti</a>
-    <div class="wrap">
+    <div class="wrap viewer-shell" id="drop">
       <header class="page-header">
-        <div class="header-content">
-          <div>
-            <div class="eyebrow">
-              Behavior &amp; Brain Lab · strumenti di ricerca
-            </div>
-            <div class="brand-line">
+        <div class="brand-line">
+              <button id="openNavigation" type="button" class="header-button" popovertarget="analysisNavigation" aria-controls="analysisNavigation" aria-label="Navigazione analisi" title="Navigazione analisi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
               <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
                 <path
                   d="M1 17h7l4-11 6 21 4-13 3 3h6"
@@ -25,88 +21,64 @@
                   />
               </svg>
               <h1>Metrics Viewer</h1>
-            </div>
-            <p class="muted">
-              Dalle metriche nel tempo ai riepiloghi per stimolo.
-            </p>
-          </div>
-          <div class="privacy">
-            <span aria-hidden="true">●</span> Elaborazione nel browser
-          </div>
+          <button type="button" class="header-button" id="collapseRail" aria-controls="analysisNavigation" aria-expanded="true" title="Riduci sidebar" aria-label="Riduci sidebar"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M13 6l-6 6 6 6m5-12l-6 6 6 6"/></svg></button>
         </div>
-      </header>
-      <main id="mainContent" tabindex="-1">
-        <section class="card import-panel drop-zone" id="drop">
-          <div class="import-copy">
-            <h2 class="section-title">Importa metriche</h2>
-            <p class="panel-note">
-              Trascina dati JSON/XLSX, video o immagini degli stimoli.
-            </p>
+        <div id="viewPath"><span id="pathMode"></span><span aria-hidden="true"> / </span><strong id="pathView"></strong></div>
+          <div class="header-tools">
+            <button type="button" class="header-button" id="openPanelList" popovertarget="panelList" aria-controls="panelList">Pannelli ▾</button>
+            <div class="privacy"><span aria-hidden="true">●</span> Elaborazione nel browser</div>
+            <button id="openMethods" class="header-button" type="button" aria-label="Come vengono elaborati i dati" title="Come vengono elaborati i dati" aria-haspopup="dialog" aria-controls="methodsDialog">?</button>
           </div>
-          <div class="drop-zone-actions">
-            <label class="file file-primary"
-              ><span id="fileLabel">Scegli file</span><input
-              id="files"
+      </header>
+      <nav id="analysisNavigation" class="analysis-rail" aria-label="Navigazione Metrics Viewer">
+        <div class="rail-inner">
+          <details class="file-branch" open>
+            <summary title="File e progetto" aria-label="File e progetto"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7V5h6l2 2h10v12H3z"/></svg><span>File e progetto</span></summary>
+            <div class="file-children">
+              <label class="file rail-file" title="Aggiungi file"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 3h12l4 4v14H4z M8 13h8m-4-4v8"/></svg><span id="fileLabel">Scegli file</span><input
+              id="files" aria-label="Aggiungi file di dati o stimoli"
               type="file"
               accept=".json,.xlsx,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,video/*,image/*"
               multiple /></label>
-            <button type="button" id="openProject" title="Apri un progetto al posto della sessione corrente">Apri progetto</button>
-            <input id="projectFile" type="file" accept=".mvproj" hidden />
-            <button type="button" id="saveProject" disabled>Salva progetto</button>
-            <button type="button" id="demo">Carica esempio</button><button type="button" id="clear" hidden>Svuota dataset</button>
-            <button id="openVideoAssignments" type="button" aria-haspopup="dialog" aria-controls="videoAssignmentDialog" hidden>
-              Associa stimoli alle epoche
-            </button>
-            <button id="openImportedFiles" type="button" aria-haspopup="dialog" aria-controls="importedFilesDialog" hidden>File caricati</button>
+              <button type="button" id="openProject" title="Apri progetto" aria-label="Apri progetto" ><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 8V5h6l2 2h9v3 M3 11h19l-3 8H3z"/></svg><span>Apri progetto</span></button>
+              <input id="projectFile" type="file" accept=".mvproj" hidden>
+              <button type="button" id="saveProject" title="Salva progetto" aria-label="Salva progetto" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 3h13l4 4v14H4z M8 3v6h8V3M8 21v-8h9v8"/></svg><span>Salva progetto</span></button>
+              <button type="button" id="openImportedFiles" title="File caricati" aria-label="File caricati" aria-haspopup="dialog" aria-controls="importedFilesDialog" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 8l9-5 9 5-9 5z M3 12l9 5 9-5M3 16l9 5 9-5"/></svg><span id="importedFilesLabel">File caricati</span></button>
+              <button type="button" id="openFileActions" title="Altri comandi…" aria-label="Altri comandi…" aria-haspopup="menu" aria-expanded="false" aria-controls="fileActionsMenu" popovertarget="fileActionsMenu"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h1m6 0h1m6 0h1"/></svg><span>Altri comandi…</span></button>
+            </div>
+          </details>
+            <div class="rail-modes" role="group" aria-label="Modalità di analisi">
+              <button type="button" id="seriesTab" aria-expanded="false" class="is-active" aria-pressed="true" aria-controls="modeNavigation" title="Serie temporali" aria-label="Serie temporali"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 14h4l3-9 5 15 3-10 2 4h3"/></svg><span>Serie temporali</span></button>
+              <div id="modeNavigation" hidden class="rail-views" role="group" aria-labelledby="seriesTab">
+                <button type="button" id="viewTab" class="is-active" aria-pressed="true" aria-controls="visualPanel" title="Visualizzatore" aria-label="Visualizzatore"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z"/></svg><span>Visualizzatore</span></button>
+                <button type="button" id="statsTab" aria-pressed="false" aria-controls="statsPanel" title="Analisi statistiche" aria-label="Analisi statistiche"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 20h18M3 16c6 0 4-12 9-12s3 12 9 12"/></svg><span>Analisi statistiche</span></button>
+                <button type="button" id="openStatsSettings" hidden aria-haspopup="dialog" aria-controls="statsSettingsDialog" title="Opzioni statistiche" aria-label="Opzioni statistiche"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h3m4 0h11M3 17h10m4 0h4M6 4v6m7 4v6"/></svg><span>Opzioni statistiche</span></button>
+              </div>
+              <button type="button" id="summaryTab" aria-expanded="false" aria-pressed="false" aria-controls="modeNavigation" title="Riepilogo temporale" aria-label="Riepilogo temporale"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 20h18M6 17v-5m6 5V4m6 13V8"/></svg><span>Riepilogo temporale</span></button>
+            </div>
+            <button type="button" id="openWorkspaceOptions" aria-haspopup="menu" aria-expanded="false" aria-controls="workspaceOptionsMenu" popovertarget="workspaceOptionsMenu" title="Opzioni" aria-label="Opzioni"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h6m4 0h8M3 12h12m4 0h2M3 18h2m4 0h12M9 3v6m6 0v6M5 15v6"/></svg><span>Opzioni</span></button>
+
+          <div class="dataset-status" role="status">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20z M12 11v6m0-10v1"/></svg>
+            <div><strong id="datasetName"></strong><span id="status">Nessun file caricato.</span></div>
           </div>
-          <span class="drop-status" id="status" aria-live="polite"
-            >Nessun file caricato.</span
-          >
+        </div>
+        <div id="navigationDivider" class="navigation-divider" role="separator" aria-orientation="vertical"
+             aria-label="Larghezza della navigazione" aria-controls="analysisNavigation" tabindex="0"
+             title="Trascina per ridimensionare la navigazione · doppio clic per ripristinare"></div>
+      </nav>
+      <main id="mainContent" tabindex="-1">
+        <section id="startImport" class="card">
+          <h2 class="section-title">Importa metriche</h2>
+          <p>Trascina qui dati JSON/XLSX, video o immagini degli stimoli.</p>
+          <button type="button" id="startFiles" class="primary">Scegli file</button>
+          <button type="button" id="startDemo">Carica esempio</button>
         </section>
         <div id="errors" class="danger" role="alert"></div>
         <div id="workspace" hidden>
-          <div class="workspace-nav">
-            <div class="workspace-mode-row">
-              <nav class="tab-bar" aria-label="Modalità di analisi">
-                <button
-                    type="button"
-                    id="seriesTab"
-                    class="app-tab is-active"
-                    aria-pressed="true"
-                    aria-controls="modeNavigation"
-                  >
-                  Serie temporali</button><button
-                  type="button"
-                  id="summaryTab"
-                  class="app-tab"
-                  aria-pressed="false"
-                  aria-controls="modeNavigation"
-                  >
-                  Riepilogo temporale
-                </button>
-              </nav>
-              <button id="openTemporalSettings" type="button" aria-haspopup="dialog" aria-controls="temporalSettingsDialog">
-                Parametri temporali
-              </button>
-            </div>
-            <nav id="modeNavigation" class="subtabs" aria-labelledby="seriesTab">
-              <button
-                  type="button"
-                  id="viewTab"
-                  class="is-active"
-                  aria-pressed="true"
-                  aria-controls="visualPanel"
-                >
-                Visualizzatore</button>
-              <span class="stats-tab-actions">
-                <button type="button" id="statsTab" aria-pressed="false" aria-controls="statsPanel">
-                  Analisi statistiche
-                </button>
-                <button id="openStatsSettings" class="stats-tab-options" type="button" aria-label="Opzioni delle analisi statistiche" title="Opzioni delle analisi statistiche" aria-haspopup="dialog" aria-controls="statsSettingsDialog" hidden><span aria-hidden="true">⋯</span></button>
-              </span>
-            </nav>
-          </div>
-          <section class="card settings" aria-label="Impostazioni analisi">
+          <div class="workspace-content">
+            <p id="activeWindow" class="panel-note" hidden></p>
+          <section id="analysisSettings" class="card settings" aria-label="Impostazioni analisi">
             <div class="settings-primary primary-filters">
               <div class="control-block" id="aggregationControl" hidden>
                 <label for="aggregation">Aggregazione nel tempo</label>
@@ -139,13 +111,15 @@
                   </select>
                 </div>
                 <div class="control-block" id="baselineEpochControl" hidden>
-                  <label for="baseline">Epoca baseline</label><select id="baseline" disabled></select>
+                  <label for="baseline">Baseline predefinita</label><select id="baseline" disabled></select><button id="openBaselineMap" type="button" aria-haspopup="dialog">Baseline per stimolo…</button>
                 </div>
               </div>
             </div>
           </section>
           <p id="analysisError" class="danger" role="alert"></p>
           <div class="metrics-layout">
+            <div class="workspace-stack workspace-primary">
+              <div id="workspacePlots">
             <section
                 class="card main-panel"
                 id="visualPanel"
@@ -171,10 +145,12 @@
                       ><input id="average" type="checkbox" checked /> Media ±
                       IC 95%</label>
                     <label class="check-option"><input id="groupAverages" type="checkbox" /> Per gruppo</label>
-                    <button id="openViewerGroups" type="button" aria-haspopup="dialog" aria-controls="viewerGroupsDialog">Gruppi…</button>
+                    <label id="quickFactorControl" hidden>Fattore <select id="quickFactor"></select></label>
                   </div>
                 </fieldset>
-                <div id="momentsPanel" class="chart-extrema" hidden>
+                <details id="momentsPanel" class="inline-tools" hidden>
+                  <summary>Estremi…</summary>
+                  <div class="chart-extrema">
                   <label for="momentsCriterion">Estremi della media</label>
                   <select id="momentsCriterion">
                     <option value="peaks">Massimi</option>
@@ -184,7 +160,8 @@
                   <button id="extractMoments" type="button" disabled>Trova</button>
                   <button id="openAllMoments" type="button" aria-controls="momentsDock" title="Apri tutte le anteprime" disabled>Disegna tutti</button>
                   <p id="momentsStatus" class="panel-note" role="status"></p>
-                </div>
+                  </div>
+                </details>
               </div>
               <div
                   id="chart"
@@ -195,7 +172,13 @@
                   Carica un dataset oppure prova l’esempio.
                 </p>
               </div>
+              <div id="sampleTransport" role="group" aria-label="Navigazione per campione" hidden>
+                <button id="samplePrevious" class="transport-icon" type="button" aria-label="Campione precedente" title="Campione precedente"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#mv-prev"/></svg></button>
+                <button id="samplePlay" class="transport-icon" type="button" aria-label="Riproduci serie temporale" title="Riproduci serie temporale"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#mv-play"/></svg></button>
+                <button id="sampleNext" class="transport-icon" type="button" aria-label="Campione successivo" title="Campione successivo"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#mv-next"/></svg></button>
+              </div>
               <div id="momentsDock" class="moments-dock" role="region" aria-label="Anteprime degli estremi"></div>
+              <section id="aoiSummary" hidden aria-label="Fotogrammi AOI del riepilogo"></section>
               <div id="tooltip" class="chart-tooltip" hidden></div>
               <section id="momentsMedia" hidden aria-label="Frame e clip estratti">
                 <div id="momentsIntervals"></div>
@@ -212,7 +195,7 @@
               <div class="stats-chart-card">
                 <div class="stats-heading">
                   <h2 id="statsTitle">Analisi statistiche · Time series</h2>
-                  <span id="statsOptionsSummary" class="panel-note"></span>
+                  <span class="panel-note"><span id="statsOptionsSummary"></span><span id="manualExclusionsNote"></span></span>
                   <div class="stats-run-actions">
                     <button id="runStats" type="button" disabled>Esegui analisi</button>
                   </div>
@@ -272,6 +255,21 @@
                 </div>
               </details>
             </section>
+              </div>
+              <div id="plotDivider" class="workspace-divider plot-divider" role="separator" aria-orientation="horizontal"
+                   aria-controls="workspacePlots" aria-label="Altezza del grafico" tabindex="0"
+                   title="Trascina per ridimensionare il grafico · doppio clic per ripristinare"></div>
+            <details id="etTimeline" class="card disclosure" hidden>
+              <summary>Timeline AOI</summary>
+              <div class="disclosure__body">
+                <div id="etLegend" class="et-legend"></div>
+                <div class="et-tracks">
+                  <div class="et-axis"><span>Tempo (s)</span><div id="etTicks"></div></div>
+                  <div id="etRows" aria-label="Timeline per soggetto"></div>
+                </div>
+              </div>
+            </details>
+            </div>
             <div
                 class="workspace-divider"
                 id="workspaceDivider"
@@ -282,16 +280,51 @@
                 aria-controls="workspaceSidebar"
                 title="Trascina per ridimensionare · doppio clic per ripristinare"
               ></div>
-            <div class="workspace-sidebar" id="workspaceSidebar">
+            <div class="workspace-stack workspace-sidebar" id="workspaceSidebar">
               <section id="videoCard" class="card stimulus-video-card" aria-labelledby="videoTitle">
                 <details class="disclosure" open>
                   <summary id="videoTitle">Stimolo sincronizzato</summary>
                   <div class="disclosure__body">
                     <p id="videoEpoch" class="video-epoch"></p>
-                    <div id="stimulusMediaFrame"><video id="stimulusVideo" controls playsinline preload="metadata" hidden aria-label="Video dello stimolo"></video></div>
+                    <div id="moviePlayer">
+                      <div id="stimulusMediaFrame">
+                        <video id="stimulusVideo" playsinline preload="metadata" hidden aria-label="Video dello stimolo"></video>
+                        <div id="aoiMainOverlay" class="aoi-overlay" aria-hidden="true"></div>
+                        <div id="etOverlay" aria-hidden="true" hidden></div>
+                      </div>
+                        <div id="movieTransport" class="movie-transport" role="group" aria-label="Controlli video" hidden>
+                          <button id="moviePrev" class="transport-icon" type="button" title="Fotogramma precedente" aria-label="Fotogramma precedente"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#mv-prev"/></svg></button>
+                          <button id="moviePlay" class="transport-icon" type="button" title="Riproduci" aria-label="Riproduci"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#mv-play"/></svg></button>
+                          <button id="movieNext" class="transport-icon" type="button" title="Fotogramma successivo" aria-label="Fotogramma successivo"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#mv-next"/></svg></button>
+                          <output id="movieClock" aria-label="Tempo video" aria-live="off">0:00</output>
+                          <input type="range" id="movieScrub" min="0" max="1" value="0" step="any" aria-label="Posizione del video">
+                          <div class="movie-audio"><button id="movieAudio" class="transport-icon" type="button" title="Volume" aria-label="Volume" aria-expanded="false"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#mv-sound"/></svg></button><div id="movieGain" hidden><input type="range" min="0" max="1" step=".01" value="1" aria-label="Volume del video"></div></div>
+                          <button id="movieFull" class="transport-icon" type="button" title="Schermo intero" aria-label="Schermo intero"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#mv-full"/></svg></button>
+                        </div>
+                    </div>
                     <div id="staticStimulusControls" class="static-stimulus-controls" hidden><button id="staticStimulusPlay" type="button">▶ Riproduci</button><input id="staticStimulusSeek" type="range" min="0" max="1" step="any" value="0" aria-label="Tempo dello stimolo statico"><output id="staticStimulusDuration"></output></div>
-                    <p id="videoEmpty" class="panel-note">Carica video o immagini da «Aggiungi file» e associali alle epoche.</p>
-                    <p class="panel-note">Tempo: <output id="videoTime">0.00 s</output>. Trascina il cursore sull’asse dei tempi per spostare lo stimolo.</p>
+                    <div id="videoEmpty"><button type="button" data-open-control="openVideoAssignments">Associa stimolo…</button></div>
+                    <div class="stimulus-tools compact-bar">
+                      <output id="videoTime" aria-label="Tempo sincronizzato">0.00 s</output>
+                      <label><input id="etPoints" type="checkbox" checked> Overlay</label>
+                      <button class="options-trigger" type="button" popovertarget="stimulusOptions" aria-label="Opzioni stimolo">Opzioni ▾</button>
+                    </div>
+                    <div id="stimulusOptions" class="panel-options" popover role="group" aria-label="Opzioni stimolo">
+                      <button type="button" data-open-control="openVideoAssignments">Associa stimolo…</button>
+                      <button id="openAoi" type="button" aria-haspopup="dialog" hidden>Editor AOI</button>
+                      <section id="etReplay" aria-label="Eye tracking" hidden>
+                        <strong>Eye tracking</strong>
+                        <div class="et-controls" id="etViews" role="group" aria-label="Vista eye tracking">
+                          <button type="button" data-view="points" aria-pressed="true">Punti</button>
+                          <button type="button" data-view="heat" aria-pressed="false">Heatmap</button>
+                          <button type="button" data-view="scan" aria-pressed="false">Scanpath</button>
+                        </div>
+                        <div id="etKindControl"><select id="etKind" aria-label="Campioni sul video"><option value="both">Fissazioni e saccadi</option><option value="fixations">Fissazioni</option><option value="saccades">Saccadi</option></select></div>
+                        <label id="etRadiusControl" hidden>Raggio heatmap <input id="etRadius" type="range" min="2" max="12" value="6" aria-label="Raggio heatmap in percentuale della larghezza del video"><output id="etRadiusValue">6%</output></label>
+
+                        <small id="etViewStatus" hidden></small>
+                      </section>
+                    </div>
                     <p id="videoError" role="status" class="panel-note"></p>
                   </div>
                 </details>
@@ -306,54 +339,44 @@
                   aria-controls="videoCard"
                   title="Trascina per ridimensionare il video · doppio clic per ripristinare"
                 ></div>
-              <aside class="card sample-panel">
-                <h2>Soggetti</h2>
-                <p id="counts" class="panel-note">Nessun soggetto.</p>
-                <div class="subject-toolbar">
-                <div class="selection-actions">
-                  <button type="button" id="all">Seleziona tutti</button><button type="button" id="none">Deseleziona</button><button
-                      id="isolateOutliers"
-                      type="button"
-                      disabled
-                      aria-pressed="false"
-                    >
-                    Solo outlier (0)</button>
-                </div>
-                <div class="control-block">
-                  <label for="outlierSeries">Outlier</label><select id="outlierSeries">
-                    <option value="iqr">1,5 × IQR (Tukey)</option>
-                    <option value="mad">z robusto · MAD > 3,5</option>
-                    <option value="mean-iqr">Media temporale · 1,5 × IQR</option>
-                    <option value="none">Disattivato</option>
-                  </select>
-                </div>
-                <div class="control-block" id="summaryOutlierControl" hidden>
-                  <label for="outlierSummary">Outlier</label><select id="outlierSummary">
-                    <option value="iqr">1,5 × IQR sui riepiloghi</option>
-                    <option value="mad">z robusto · MAD sui riepiloghi</option>
-                    <option value="none">Disattivato</option>
-                  </select>
-                </div>
-                <p id="outlierContext" class="panel-note"></p>
-                <div class="selection-actions">
-                  <button id="restoreIsolation" type="button" hidden>
-                    Ripristina vista
-                  </button>
-                  <button id="excludeVisibleOutliers" type="button" hidden disabled>Escludi dai test</button>
-                </div>
-                <p id="isolationStatus" class="panel-note" aria-live="polite"></p>
-                <div class="subject-filters">
-                  <label>Soggetto
+              <aside id="subjectPanel" class="card sample-panel">
+                <div class="sample-heading"><h2>Soggetti</h2>
+                <p id="counts" class="panel-note">Nessun soggetto.</p></div>
+                <div class="compact-subject-tools">
+                  <div class="compact-bar">
                     <input id="subjectSearch" type="search" placeholder="Cerca soggetto…" aria-label="Cerca soggetto" aria-controls="subjectList" autocomplete="off" />
-                  </label>
-                  <label id="subjectEpochFilterControl" hidden>Stimolo nella lista
-                    <select id="subjectEpochFilter" aria-controls="subjectList"><option value="">Tutti quelli nel grafico</option></select>
-                  </label>
-                  <label id="subjectGroupFilterControl" hidden>Gruppo nella lista
-                    <select id="subjectGroupFilter" aria-controls="subjectList"><option value="">Tutti i gruppi</option></select>
-                  </label>
-                </div>
-                <p id="subjectFilterCount" class="panel-note" role="status"></p>
+                    <button class="options-trigger" type="button" popovertarget="subjectOptions" aria-label="Opzioni soggetti">Opzioni ▾</button>
+                  </div>
+                  <div id="subjectOptions" class="panel-options" popover role="group" aria-label="Opzioni soggetti">
+                    <strong>Selezione</strong>
+                    <div class="selection-actions">
+                      <button type="button" id="all" aria-label="Seleziona tutti i soggetti">Tutti</button>
+                      <button type="button" id="none" aria-label="Deseleziona tutti i soggetti">Nessuno</button>
+                    </div>
+                    <strong>Outlier</strong>
+                    <div class="outlier-actions">
+                      <button id="isolateOutliers" type="button" disabled aria-pressed="false">Solo outlier (0)</button>
+                      <button id="openOutlierSettings" type="button" aria-label="Opzioni outlier" title="Opzioni outlier" aria-haspopup="dialog" aria-controls="outlierSettingsDialog">Criterio…</button>
+                    </div>
+                    <div class="panel-list-filters">
+                      <label id="subjectEpochFilterControl" hidden>Stimolo nella lista
+                        <select id="subjectEpochFilter" aria-controls="subjectList"><option value="">Tutti quelli nel grafico</option></select>
+                      </label>
+                      <label id="subjectGroupFilterControl" hidden>Gruppo nella lista
+                        <select id="subjectGroupFilter" aria-controls="subjectList"><option value="">Tutti i gruppi</option></select>
+                      </label>
+                    </div>
+                  </div>
+                  <p id="listFilterTitle" class="panel-note"></p>
+                  <p id="subjectFilterCount" class="panel-note" role="status"></p>
+                  <p id="outlierContext" class="panel-note"></p>
+                  <div class="selection-actions">
+                    <button id="restoreIsolation" type="button" hidden>
+                      Ripristina vista
+                    </button>
+                    <button id="excludeVisibleOutliers" type="button" hidden disabled>Escludi dai test</button>
+                  </div>
+                  <p id="isolationStatus" class="panel-note" aria-live="polite"></p>
                 </div>
                 <div id="subjectListHeading" class="subject-list-columns" aria-hidden="true" hidden>
                   <span>Soggetto</span><span>Stimoli con dati</span>
@@ -367,11 +390,18 @@
             </div>
           </div>
         </div>
-        <div id="workspaceHeightDivider" class="workspace-height-divider" role="separator" aria-orientation="horizontal" aria-label="Altezza dei pannelli" title="Trascina per ridimensionare · doppio clic per altezza automatica" aria-controls="workspace" tabindex="0" hidden></div>
-        <details class="disclosure card methods">
-          <summary>Come vengono elaborati i dati</summary>
-          <div class="disclosure__body">
-            <p>
+        </div>
+
+
+      </main>
+    </div>
+    <dialog id="methodsDialog" class="settings-dialog" aria-labelledby="methodsTitle">
+      <div class="settings-dialog-header">
+        <h2 class="section-title" id="methodsTitle">Come vengono elaborati i dati</h2>
+        <form method="dialog"><button class="settings-dialog-close" aria-label="Chiudi guida" autofocus>×</button></form>
+      </div>
+      <div class="settings-dialog-body">
+        <p>
               La normalizzazione usa esclusivamente la baseline dello stesso
               soggetto e della stessa metrica: z-score con deviazione standard
               campionaria (N−1), z-MAD con mediana e deviazione assoluta mediana,
@@ -405,12 +435,29 @@
               >
               · <a href="README.md">Formato e istruzioni</a>
             </p>
-          </div>
-        </details>
-      </main>
-      <footer>
-        Behavior &amp; Brain Lab · Metrics Viewer · elaborazione nel browser
-      </footer>
+      </div>
+    </dialog>
+    <div id="panelList" class="command-menu" popover role="group" aria-labelledby="openPanelList">
+      <label><input type="checkbox" checked aria-controls="analysisSettings"> Impostazioni analisi</label>
+      <label><input type="checkbox" checked aria-controls="visualPanel"> Visualizzatore</label>
+      <label><input type="checkbox" checked aria-controls="statsPanel"> Analisi statistiche</label>
+      <label><input type="checkbox" checked aria-controls="videoCard"> Stimolo sincronizzato</label>
+      <label><input type="checkbox" checked aria-controls="subjectPanel"> Soggetti</label>
+      <label><input type="checkbox" checked aria-controls="etTimeline"> Timeline AOI</label>
+    </div>
+    <div id="workspaceOptionsMenu" class="command-menu" popover="auto" role="menu" aria-labelledby="openWorkspaceOptions">
+      <button role="menuitem" tabindex="-1" id="openTemporalSettings" type="button" aria-haspopup="dialog" aria-controls="temporalSettingsDialog">
+                Tempo e baseline…
+              </button>
+        <button role="menuitem" tabindex="-1" type="button" data-open-control="openBaselineMap">Baseline per stimolo…</button>
+        <button role="menuitem" tabindex="-1" type="button" data-open-control="openOutlierSettings">Criterio outlier…</button>
+        <button role="menuitem" tabindex="-1" id="openViewerGroups" type="button" aria-haspopup="dialog" aria-controls="viewerGroupsDialog">Fattori e gruppi…</button>
+        <button role="menuitem" tabindex="-1" type="button" data-open-control="openStatsSettings">Analisi statistiche…</button>
+    </div>
+    <div id="fileActionsMenu" class="command-menu" popover="auto" role="menu" aria-labelledby="openFileActions">
+      <button id="demo" type="button" role="menuitem" tabindex="-1">Carica esempio</button>
+      <button id="openVideoAssignments" type="button" role="menuitem" tabindex="-1" aria-haspopup="dialog" aria-controls="videoAssignmentDialog" hidden>Associa stimoli alle epoche</button>
+      <button id="clear" type="button" role="menuitem" tabindex="-1" hidden>Svuota dataset</button>
     </div>
     <dialog class="settings-dialog" id="temporalSettingsDialog" aria-labelledby="temporalSettingsTitle">
       <header class="settings-dialog-header">
@@ -519,9 +566,10 @@
       </footer>
     </dialog>
     <dialog id="viewerGroupsDialog" class="settings-dialog" aria-labelledby="viewerGroupsTitle">
-      <header class="settings-dialog-header"><h2 id="viewerGroupsTitle" class="section-title">Gruppi del visualizzatore</h2><button type="button" class="settings-dialog-close" data-dismiss aria-label="Chiudi senza salvare">×</button></header>
+      <header class="settings-dialog-header"><h2 id="viewerGroupsTitle" class="section-title">Fattori e gruppi</h2><button type="button" class="settings-dialog-close" data-dismiss aria-label="Chiudi senza salvare">×</button></header>
       <div class="settings-dialog-body">
-        <div id="viewerGroupNames"></div>
+        <div class="factor-toolbar"><label>Fattore da visualizzare<select id="viewerFactor"></select></label><label>Nome fattore<input id="viewerFactorName" /></label><button id="viewerAddFactor" type="button">＋ Aggiungi fattore</button><button id="viewerRemoveFactor" type="button">Elimina fattore</button></div>
+          <div id="viewerGroupNames"></div>
         <button id="viewerAddGroup" type="button">＋ Aggiungi gruppo</button>
         <label class="control-block">Cerca soggetti<input id="viewerGroupSearch" type="search" placeholder="Es. 03-08, 12 o nome" autocomplete="off" /></label>
         <div id="viewerQuickGroups" class="selection-actions" aria-label="Assegna i soggetti filtrati al gruppo"></div>
@@ -530,7 +578,29 @@
       </div>
       <footer class="settings-dialog-actions"><button type="button" data-dismiss>Annulla</button><button type="button" data-confirm>OK</button></footer>
     </dialog>
-    <dialog class="settings-dialog" id="statsSettingsDialog" aria-labelledby="statsSettingsTitle">
+    <dialog id="outlierSettingsDialog" class="settings-dialog" aria-labelledby="outlierSettingsTitle">
+<header class="settings-dialog-header"><h2 id="outlierSettingsTitle" class="section-title">Criterio outlier</h2><button type="button" class="settings-dialog-close" data-dismiss aria-label="Chiudi senza salvare">×</button></header>
+<div class="settings-dialog-body"><div class="control-block">
+                  <label for="outlierSeries">Outlier</label><select id="outlierSeries">
+                    <option value="iqr">1,5 × IQR (Tukey)</option>
+                    <option value="mad">z robusto · MAD > 3,5</option>
+                    <option value="mean-iqr">Media temporale · 1,5 × IQR</option>
+                    <option value="none">Disattivato</option>
+                  </select>
+                </div>
+                <div class="control-block" id="summaryOutlierControl" hidden>
+                  <label for="outlierSummary">Outlier</label><select id="outlierSummary">
+                    <option value="iqr">1,5 × IQR sui riepiloghi</option>
+                    <option value="mad">z robusto · MAD sui riepiloghi</option>
+                    <option value="none">Disattivato</option>
+                  </select>
+                </div></div>
+<footer class="settings-dialog-actions"><button type="button" data-dismiss>Annulla</button><button type="button" data-confirm>OK</button></footer></dialog>
+<dialog id="baselineMapDialog" class="settings-dialog" aria-labelledby="baselineMapTitle">
+<header class="settings-dialog-header"><h2 id="baselineMapTitle">Baseline per stimolo</h2><button type="button" class="settings-dialog-close" data-dismiss aria-label="Chiudi senza salvare">×</button></header>
+<div class="settings-dialog-body"><p id="baselineMapNote" class="panel-note">Ogni stimolo usa una sola baseline dello stesso soggetto. Gli stimoli senza associazione usano la baseline predefinita.</p><div id="baselineMapRows"></div></div>
+<footer class="settings-dialog-actions"><button type="button" data-dismiss>Annulla</button><button type="button" data-confirm>OK</button></footer></dialog>
+<dialog class="settings-dialog" id="statsSettingsDialog" aria-labelledby="statsSettingsTitle">
       <header class="settings-dialog-header">
         <h2 id="statsSettingsTitle" class="section-title">Opzioni dell’analisi</h2>
         <button type="button" class="settings-dialog-close" data-dismiss aria-label="Chiudi senza salvare">×</button>
@@ -557,10 +627,10 @@
           <output id="withinFactorDescription"></output>
         </div>
         <div class="control-block">
-          <label for="betweenFactor">Fattore tra soggetti</label>
+          <label for="betweenFactor">Fattori tra soggetti</label>
           <select id="betweenFactor">
             <option value="none" selected>Nessuno · un solo gruppo</option>
-            <option value="assigned">Gruppi del campione</option>
+            <option value="assigned">Fattori del campione</option>
             <option value="stimulus">Stimolo presentato</option>
           </select>
         </div>
@@ -597,6 +667,7 @@
           />
         </div>
       </div>
+      <fieldset id="betweenFactorsControl" hidden><legend>Fattori da includere nel modello</legend><div id="betweenFactorsChoices" class="selection-actions"></div><label id="factorEffectControl" class="control-block" hidden>Effetto mostrato nel grafico temporale<select id="factorEffect"></select></label><p class="panel-note">Il modello include effetti principali e interazioni dei soli fattori selezionati.</p><button type="button" id="manageBetweenFactors">Gestisci fattori e assegnazioni…</button></fieldset>
       <div id="mixedDesignControls" hidden>
         <div class="control-block" hidden>
           <label for="mixedEpochs">Livelli del fattore entro soggetto</label>
@@ -617,11 +688,11 @@
       <details class="disclosure stats-sample">
         <summary>Campione statistico <span id="statsExcludedCount"></span></summary>
         <div class="disclosure__body">
-          <p class="panel-note">Gli outlier sono evidenziati in giallo. Spunta un soggetto per escluderlo dai test. Per riprendere un soggetto deselezionato in Soggetti, selezionalo di nuovo nella lista.</p>
+          <p class="panel-note">Le celle outlier, evidenziate in giallo nella lista Soggetti, sono escluse dai dati utilizzati. Spunta un soggetto per escluderlo interamente dai test. Per riprendere un soggetto deselezionato in Soggetti, selezionalo di nuovo nella lista.</p>
           <div class="selection-actions">
             <button id="includeAllStats" type="button" disabled>Annulla esclusioni manuali</button>
           </div>
-          <div id="groupEditor" hidden>
+          <div id="groupEditor" hidden><label class="control-block">Fattore da assegnare ai soggetti<select id="statsAssignmentFactor"></select></label>
             <div class="selection-actions">
               <button type="button" id="addGroup">＋ Aggiungi gruppo</button>
             </div>
@@ -692,7 +763,10 @@
       <div class="settings-dialog-body">
       <p class="panel-note">Salva il progetto per conservare video, immagini e associazioni. Per le immagini, la durata automatica coincide con la fine dell’epoca; puoi impostarla in secondi.</p>
       <p id="stimulusLibrary" class="panel-note"></p>
-      <div id="videoAssignments"></div>
+      <label class="control-block video-assignment-filter">Filtra stimoli<input id="videoStimulusSearch" type="search" placeholder="Cerca stimolo…" autocomplete="off" aria-controls="videoAssignments" /></label>
+        <p id="videoStimulusCount" class="panel-note" role="status" hidden></p>
+        <p id="videoStimulusEmpty" class="panel-note" hidden>Nessuno stimolo corrisponde al filtro.</p>
+        <div id="videoAssignments"></div>
       <p id="videoAssignmentError" class="danger" role="alert"></p>
       </div>
       <footer class="settings-dialog-actions">
@@ -740,16 +814,101 @@
     <script src="js/local-library.js"></script>
     <script src="js/settings-dialog.js"></script>
     <script src="js/busy.js"></script>
+    <script src="js/eye-tracking.js"></script>
     <script src="js/core.js"></script>
     <script src="js/outliers.js"></script>
     <script src="js/webr-permutation.js"></script>
     <script src="js/analysis.js"></script>
+    <script src="js/cell-outliers.js"></script>
     <script src="js/isolation.js"></script>
     <script src="js/floating-media.js"></script>
     <script src="js/significant-media.js"></script>
+    <script src="js/factorial.js"></script>
     <script src="js/statistics-ui.js"></script>
     <script src="js/static-media.js"></script>
+    <svg aria-hidden="true" width="0" height="0" style="position:absolute;overflow:hidden" xmlns="http://www.w3.org/2000/svg"><defs>
+      <symbol id="mv-play" viewBox="0 0 24 24"><path fill="currentColor" d="M7 4v16l13-8z"/></symbol>
+      <symbol id="mv-pause" viewBox="0 0 24 24"><path fill="currentColor" d="M6 4h4v16H6zm8 0h4v16h-4z"/></symbol>
+      <mask id="mv-step-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24" style="mask-type:alpha"><image width="24" height="24" href="data:image/png;base64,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"/></mask>
+      <symbol id="mv-next" viewBox="0 0 24 24"><rect width="24" height="24" fill="currentColor" mask="url(#mv-step-mask)"/></symbol>
+      <symbol id="mv-prev" viewBox="0 0 24 24"><use href="#mv-next" width="24" height="24" transform="translate(24 0) scale(-1 1)"/></symbol>
+      <symbol id="mv-full" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></symbol>
+      <symbol id="mv-sound" viewBox="0 0 24 24"><path fill="currentColor" d="M2 9h4l6-5v16l-6-5H2z"/><path fill="none" stroke="currentColor" stroke-width="2" d="M15 8q4 4 0 8m3-11q7 7 0 14"/></symbol>
+      <symbol id="mv-muted" viewBox="0 0 24 24"><path fill="currentColor" d="M2 9h4l6-5v16l-6-5H2z"/><path fill="none" stroke="currentColor" stroke-width="2" d="m15 9 6 6m0-6-6 6"/></symbol>
+      <symbol id="mv-ellipse" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9" ry="6" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+      <symbol id="mv-rect" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+      <symbol id="mv-poly" viewBox="0 0 24 24"><path d="m3 17 2-10 10-4 6 10-7 7z" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+      <symbol id="mv-freehand" viewBox="0 0 24 24"><path d="M2 18c4-13 9-16 8-7s-4 12 1 7 6-12 8-8 1 5 3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+      <symbol id="mv-select" viewBox="0 0 24 24"><path d="m5 3 14 10-7 1-3 7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="mv-hand" viewBox="0 0 24 24"><path d="M7 12V6a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-6a1.5 1.5 0 0 1 3 0v6-4a1.5 1.5 0 0 1 3 0v8c0 4-2 7-6 7-3 0-5-2-7-5l-3-4a1.5 1.5 0 0 1 2-2l3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="mv-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="mv-undo" viewBox="0 0 24 24"><path d="m8 4-5 5 5 5M3 9h11a6 6 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="mv-minus" viewBox="0 0 24 24"><path d="M5 12h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="mv-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="mv-reset" viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1 8M4 4v6h6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="mv-pencil" viewBox="0 0 24 24"><path d="m4 15 11-11 5 5L9 20l-6 1zM13 6l5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="mv-resize" viewBox="0 0 24 24"><path d="m6 19 13-13m-7 13 7-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="mv-restore" viewBox="0 0 24 24"><path d="M8 5V3h13v13h-2M3 8h13v13H3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="mv-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    </defs></svg>
+    <dialog id="aoiDialog" class="aoi-dialog" aria-labelledby="aoiTitle">
+      <header class="aoi-titlebar">
+        <div id="aoiMoveWindow" tabindex="0" role="group" aria-label="Sposta finestra con le frecce" title="Trascina per spostare la finestra"><h2 id="aoiTitle">Editor AOI</h2><span id="aoiSource"></span></div>
+        <button id="aoiMaximize" class="aoi-icon" type="button" aria-label="Espandi finestra" title="Espandi finestra" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#mv-full"/></svg></button><button id="aoiClose" class="aoi-icon" type="button" aria-label="Chiudi editor" title="Chiudi editor" ><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#mv-close"/></svg></button>
+      </header>
+      <div class="aoi-toolbar">
+        <div class="aoi-toolgroup" role="group" aria-label="Strumenti di disegno">
+          <button id="aoiPointer" class="aoi-icon" type="button" aria-label="Seleziona e trasforma" title="Seleziona e trasforma" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#mv-select"/></svg></button>
+          <button id="aoiNew" class="aoi-icon" type="button" aria-label="Nuova AOI rettangolare" title="Nuova AOI rettangolare" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#mv-rect"/></svg></button>
+          <button id="aoiNewEllipse" class="aoi-icon" type="button" aria-label="Nuova AOI ellittica" title="Nuova AOI ellittica" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#mv-ellipse"/></svg></button>
+          <button id="aoiNewPolygon" class="aoi-icon" type="button" aria-label="Nuova AOI poligonale" title="Nuova AOI poligonale" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#mv-poly"/></svg></button>
+          <button id="aoiNewFreehand" class="aoi-icon" type="button" aria-label="Nuova AOI a mano libera" title="Nuova AOI a mano libera" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#mv-freehand"/></svg></button>
+          <button id="aoiCorrect" class="aoi-icon" type="button" aria-label="Correggi il contorno sul fotogramma" title="Correggi il contorno sul fotogramma" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#mv-pencil"/></svg></button>
+        </div>
+        <div id="aoiPolygonTools" class="aoi-toolgroup" role="group" aria-label="Modifica contorno" hidden>
+          <button id="aoiCommitPolygon" class="aoi-icon" type="button" aria-label="Conferma contorno" title="Conferma contorno" ><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#mv-check"/></svg></button><button id="aoiUndoVertex" class="aoi-icon" type="button" aria-label="Rimuovi ultimo vertice" title="Rimuovi ultimo vertice" ><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#mv-undo"/></svg></button><button id="aoiRemoveVertex" class="aoi-icon" type="button" aria-label="Rimuovi vertice selezionato" title="Rimuovi vertice selezionato" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#mv-minus"/></svg></button><button id="aoiCancelPolygon" class="aoi-icon" type="button" aria-label="Annulla modifica" title="Annulla modifica" ><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#mv-close"/></svg></button>
+        </div>
+        <div class="aoi-zoom">
+          <button id="aoiPan" class="aoi-icon" type="button" aria-label="Sposta vista" title="Sposta vista" aria-pressed="false" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#mv-hand"/></svg></button>
+          <input id="aoiZoom" aria-label="Zoom" type="range" min="100" max="400" step="25" value="100"><output id="aoiZoomLevel" for="aoiZoom">100%</output>
+          <button id="aoiZoomReset" class="aoi-icon" type="button" aria-label="Ripristina zoom" title="Ripristina zoom" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#mv-reset"/></svg></button>
+        </div>
+      </div>
+      <div class="aoi-workspace">
+        <div class="aoi-replay">
+          <div class="aoi-stage" id="aoiViewport"><div id="aoiPlane"><video id="aoiMovie" playsinline preload="auto"></video><div id="aoiSurface" class="aoi-overlay" tabindex="-1"><div id="aoiOutlines"></div><div id="aoiSelection" hidden><i data-corner="nw"></i><i data-corner="ne"></i><i data-corner="se"></i><i data-corner="sw"></i></div></div></div></div>
+          <div class="aoi-transport" role="group" aria-label="Controlli replay"><button id="aoiPrev" class="transport-icon" type="button" title="Fotogramma precedente" aria-label="Fotogramma precedente"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#mv-prev"/></svg></button><button id="aoiPlay" class="transport-icon" type="button" title="Riproduci" aria-label="Riproduci"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#mv-play"/></svg></button><button id="aoiNext" class="transport-icon" type="button" title="Fotogramma successivo" aria-label="Fotogramma successivo"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#mv-next"/></svg></button><input id="aoiSeek" type="range" min="0" step="0.001" aria-label="Scorri il video"><label>Secondi <input id="aoiTime" type="number" min="0" step="0.001"></label></div>
+        </div>
+        <aside class="aoi-tools" aria-label="Proprietà dell’area">
+          <div class="aoi-area-control">
+            <div class="aoi-area-heading"><span>Area selezionata</span><button id="aoiRename" class="aoi-icon" type="button" aria-label="Rinomina AOI (F2)" title="Rinomina AOI (F2)"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#mv-pencil"/></svg></button><button id="aoiDelete" class="aoi-icon" type="button" aria-label="Elimina AOI" title="Elimina AOI"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#mv-trash"/></svg></button></div>
+            <div id="aoiAreaPicker"><select id="aoiSelect" aria-label="Area selezionata"></select></div>
+            <input id="aoiName" aria-label="Nome dell’AOI" maxlength="80" hidden>
+          </div>
+          <label>Fotogrammi chiave<select id="aoiKeys"></select></label>
+          <label>Frequenza tracking<select id="aoiTrackingMode" aria-label="Frequenza tracking">
+            <option value="sampled">12 volte al secondo</option>
+            <option value="frames">Ogni fotogramma</option>
+          </select></label>
+          <label for="aoiSmoothing"><span>Stabilizzazione · <output id="aoiSmoothingValue" for="aoiSmoothing">Nessuna</output></span>
+            <input id="aoiSmoothing" type="range" min="0" max="2" step="1" value="0" aria-label="Stabilizzazione del tracking" aria-valuetext="Nessuna">
+          </label>
+          <div class="aoi-actions"><button id="aoiFollow" type="button">Segui oggetto</button><button id="aoiStop" type="button" hidden>Ferma tracking</button><button id="aoiReference" type="button">Usa frame nel riepilogo</button></div>
+        </aside>
+      </div>
+      <div class="aoi-footer"><p id="aoiStatus" role="status"></p><button id="aoiUndoDelete" type="button" hidden>Annulla eliminazione</button><button id="aoiResizeWindow" class="aoi-icon" type="button" aria-label="Ridimensiona la finestra con il mouse o le frecce" title="Ridimensiona la finestra con il mouse o le frecce" ><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#mv-resize"/></svg></button></div>
+    </dialog>
+    <dialog id="aoiPreview" class="aoi-dialog" aria-labelledby="aoiPreviewTitle">
+      <header><h2 id="aoiPreviewTitle">Fotogramma AOI</h2><button id="aoiPreviewClose" type="button">Chiudi</button></header>
+      <canvas id="aoiPreviewCanvas"></canvas><p id="aoiPreviewCaption"></p><button id="aoiDownload" type="button">Salva PNG</button>
+    </dialog>
+    <script src="js/aoi-track.js"></script>
+    <script src="js/frame-player.js"></script>
+    <script src="js/aoi-workspace.js"></script>
+    <script src="js/aoi-editor.js"></script>
+    <script src="js/et-replay.js"></script>
     <script src="js/video.js"></script>
+    <script src="js/aoi-summary.js"></script>
     <script src="js/demo-data.js"></script>
     <script src="js/moments.js"></script>
     <script src="js/category-layout.js"></script>
@@ -764,6 +923,8 @@
     <script src="js/view-groups.js"></script>
     <script src="js/app.js"></script>
     <script src="js/searchable-select.js"></script>
+    <script src="js/workspace-options.js"></script>
     <script src="js/workspace-resize.js"></script>
+    <script src="js/panel-options.js"></script>
   </body>
 </html>
